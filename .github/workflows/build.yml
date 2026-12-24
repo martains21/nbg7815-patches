@@ -1,0 +1,39 @@
+name: NBG7815 source build
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/build.yml', 'Makefile']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable OpenWrt version or latest
+        default: latest
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget swig libelf-dev libgmp-dev libmpc-dev libfuse-dev
+          df -h .
+      - name: Compile unmodified NBG7815 target
+        env:
+          VERSION: ${{ inputs.version || 'latest' }}
+        run: make baseline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nbg7815-baseline
+          path: |
+            openwrt/bin/targets/qualcommax/ipq807x/*nbg7815*
+            openwrt/bin/targets/qualcommax/ipq807x/*.buildinfo
+            openwrt/bin/targets/qualcommax/ipq807x/sha256sums
+          if-no-files-found: error
