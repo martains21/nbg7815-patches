@@ -4,9 +4,28 @@ JOBS ?= 4
 TARGET := openwrt/bin/targets/qualcommax/ipq807x
 DEVICE := zyxel_nbg7815
 
-.PHONY: baseline
-baseline:
+OPENWRT_DIR ?= openwrt
+LED ?= true
+FAN ?= true
+THERMAL ?= true
+
+.PHONY: baseline build check apply compile
+check apply:
+	python3 scripts/modules.py $@ "$(OPENWRT_DIR)" --led "$(LED)" --fan "$(FAN)" --thermal "$(THERMAL)"
+
+baseline build:
 	python3 scripts/checkout.py
+	$(MAKE) $@-prepare
+	$(MAKE) compile
+
+.PHONY: baseline-prepare build-prepare
+baseline-prepare:
+
+build-prepare:
+	python3 -m unittest discover -s tests
+	$(MAKE) apply OPENWRT_DIR=openwrt
+
+compile:
 	cd openwrt && ./scripts/feeds update -a && ./scripts/feeds install -a
 	printf '%s\n' CONFIG_TARGET_qualcommax=y CONFIG_TARGET_qualcommax_ipq807x=y \
 		CONFIG_TARGET_qualcommax_ipq807x_DEVICE_$(DEVICE)=y CONFIG_PACKAGE_luci=y > openwrt/.config

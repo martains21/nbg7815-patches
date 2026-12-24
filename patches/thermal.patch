@@ -1,0 +1,47 @@
+Adapted from OpenWrt f29dfe25b and 04860d8c2 by André Valentin (fan and thermal co-developed with Semih Baskan).
+
+--- a/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
++++ b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
+@@ -66,6 +66,42 @@
+ 	status = "okay";
+ };
+ 
++&tlmm {
++	i2c_1_pins: i2c1-pins {
++		mux {
++			pins = "gpio50", "gpio51";
++			function = "blsp3_i2c";
++			drive-strength = <8>;
++			bias-disable;
++		};
++	};
++};
++
++/* use the second I2C bus for the second temperature sensor */
++&soc {
++	i2c@78b8000 {
++		compatible = "qcom,i2c-qup-v2.2.1";
++		#address-cells = <1>;
++		#size-cells = <0>;
++		reg = <0x078b8000 0x600>;
++		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&gcc GCC_BLSP1_QUP4_I2C_APPS_CLK>,
++			 <&gcc GCC_BLSP1_AHB_CLK>;
++		clock-names = "core", "iface";
++		clock-frequency = <400000>;
++		dmas = <&blsp_dma 18>, <&blsp_dma 19>;
++		dma-names = "tx", "rx";
++		pinctrl-0 = <&i2c_1_pins>;
++		pinctrl-names = "default";
++		status = "okay";
++
++		tmp103@70 {
++			compatible = "ti,tmp103";
++			reg = <0x70>;
++		};
++	};
++};
++
+ &prng {
+ 	status = "okay";
+ };
