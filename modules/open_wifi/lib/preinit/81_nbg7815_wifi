@@ -1,0 +1,20 @@
+# Run after 80_mount_root restores sysupgrade settings, before config_generate.
+nbg7815_setup_ssid() {
+	local mac suffix
+
+	[ "$(board_name)" = "zyxel,nbg7815" ] || return 0
+	[ -z "$INITRAMFS" ] && [ "$FAILSAFE" != "true" ] || return 0
+	[ ! -s /etc/config/wireless ] && [ ! -s /etc/config/network ] || return 0
+	[ ! -s /etc/config/system ] && [ ! -s /etc/board.json ] || return 0
+
+	mac=$(get_mac_label_dt)
+	[ -n "$mac" ] || mac=$(cat /sys/class/net/lan1/address 2>/dev/null)
+	suffix="${mac:12:2}${mac:15:2}"
+	case "$suffix" in
+		[[:xdigit:]][[:xdigit:]][[:xdigit:]][[:xdigit:]])
+			printf 'ArmorG5-%s' "$suffix" > /tmp/nbg7815-setup-ssid
+			;;
+	esac
+}
+
+boot_hook_add preinit_main nbg7815_setup_ssid

@@ -1,0 +1,21 @@
+--- a/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc
++++ b/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc
+@@ -93,7 +93,18 @@
+ 			num_global_macaddr = board.wlan.defaults.ssids?.[band_name]?.mac_count;
+ 		}
+ 
++		// Only built-in radios during a clean installation can opt into setup.
++		if (board.model?.id == 'zyxel,nbg7815' && !defaults &&
++		    (band_name == '2g' || band_name == '5g') &&
++		    match(phy.path, /[.]wifi([+][0-9]+)?$/)) {
++			let setup = readfile('/tmp/nbg7815-setup-ssid');
++			if (setup && match(setup, /^ArmorG5-[0-9a-fA-F]{4}$/)) {
++				defaults = { ssid: setup, encryption: 'none' };
++				channel = 'auto';
++			}
++		}
++
+ 		if (length(info.radios) > 0)
+ 			id += `\nset ${s}.radio='${radio.index}'`;
+ 
+ 		print(`set ${s}=wifi-device

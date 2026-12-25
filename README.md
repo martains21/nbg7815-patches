@@ -12,7 +12,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-Boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+Hardware and diagnostic options default to true. OPEN_WIFI defaults to false. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
@@ -20,8 +20,20 @@ Boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on b
 | FAN | GPIO fan and CPU thermal trip, experimental 65 °C on / 58 °C off | [cooling](https://github.com/openwrt/openwrt/commit/f29dfe25b) |
 | THERMAL | Second I²C bus and TMP103 | [sensor](https://github.com/openwrt/openwrt/commit/f29dfe25b), [SPI fix](https://github.com/openwrt/openwrt/commit/04860d8c2) |
 
-Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No storage migration or automatic wireless activation. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
+Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No storage migration. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
 
+
+## Initial wireless setup
+
+`COUNTRY=PA` is the project default. Set the country of operation before building. The list in `scripts/countries.txt` comes from wireless-regdb 2026.09.03, pinned by OpenWrt 25.12.7. Existing UCI radio settings are preserved.
+
+**OPEN_WIFI=true creates an unencrypted access point on the LAN without a timeout.** Anyone nearby may reach the setup interface and other LAN devices. Use this only in a controlled environment and immediately set an administrator password and Wi-Fi encryption. A factory reset or upgrade without settings starts setup again.
+
+```sh
+make build VERSION=25.12.7 COUNTRY=PA OPEN_WIFI=true
+```
+
+On a clean boot the built-in 2.4 and 5 GHz radios use `ArmorG5-XXXX`, where XXXX is the last four hexadecimal digits of the device MAC. A missing usable MAC leaves Wi-Fi disabled. The preinit hook checks for restored settings before creating a temporary marker. OpenWrt generates the persistent wireless configuration as each radio appears. The marker disappears on reboot. No timer turns off the configured AP.
 
 ## Wireless and Bluetooth
 

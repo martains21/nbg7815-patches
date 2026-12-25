@@ -30,6 +30,15 @@ on:
         description: Read-only NBG7815 hardware diagnostics
         type: boolean
         default: true
+      country:
+        description: Country of operation (two-letter regulatory code)
+        type: string
+        required: true
+        default: PA
+      open_wifi:
+        description: Open LAN Wi-Fi on clean installation (no password or timeout)
+        type: boolean
+        default: false
       wifi:
         description: 5 GHz layout (80 and stock coincide on 25.12.7)
         type: choice
@@ -58,11 +67,13 @@ jobs:
           THERMAL: ${{ github.event_name == 'push' || inputs.thermal }}
           BLUETOOTH: ${{ github.event_name == 'push' || inputs.bluetooth }}
           DIAGNOSTICS: ${{ github.event_name == 'push' || inputs.diagnostics }}
+          COUNTRY: ${{ inputs.country || 'PA' }}
+          OPEN_WIFI: ${{ github.event_name == 'workflow_dispatch' && inputs.open_wifi }}
           WIFI: ${{ inputs.wifi || '160' }}
         run: make build
       - uses: actions/upload-artifact@v4
         with:
-          name: nbg7815-experimental
+          name: nbg7815-experimental-${{ inputs.open_wifi && 'open-wifi' || 'wifi-off' }}
           path: |
             openwrt/bin/targets/qualcommax/ipq807x/*nbg7815*
             openwrt/bin/targets/qualcommax/ipq807x/*.buildinfo

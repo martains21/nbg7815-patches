@@ -1,6 +1,7 @@
 """Check or apply the selected board changes together, including device packages."""
 
 import argparse
+import os
 from difflib import unified_diff
 from pathlib import Path
 import subprocess
@@ -23,7 +24,7 @@ def package_patch(root: Path, packages: list[str]) -> str:
                                 "a/" + PROFILE, "b/" + PROFILE))
 
 
-def module_files(name: str) -> str:
+def module_files(name: str, country: str) -> str:
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
     parts = []
@@ -33,23 +34,28 @@ def module_files(name: str) -> str:
         target = BASE_FILES / path.relative_to(directory)
         mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
-        parts.extend(unified_diff([], path.read_text().splitlines(True), "/dev/null", f"b/{target}"))
+        content = path.read_text()
+        if name == "region":
+            content = content.replace("@COUNTRY@", country)
+        parts.extend(unified_diff([], content.splitlines(True), "/dev/null", f"b/{target}"))
     if not parts:
         raise ValueError(f"No files for module {name}")
     return "".join(parts)
 
 
-def apply_modules(root: Path, modules: list[str], check: bool) -> None:
+def apply_modules(root: Path, modules: list[str], check: bool, country: str = "PA") -> None:
     """Run one atomic git apply. In check mode leave the source tree unchanged."""
+    if country not in Path(__file__).with_name("countries.txt").read_text().split():
+        raise ValueError("COUNTRY must be a wireless-regdb country code or 00")
     if not modules:
         print("No optional modules selected")
         return
     parts = []
     for name in modules:
-        if (MODULES / name).is_dir():
-            parts.append(module_files(name))
-        else:
+        if name in ("led", "fan", "thermal", "open_wifi"):
             parts.append((PATCHES / f"{name}.patch").read_text())
+        if name not in ("led", "fan", "thermal"):
+            parts.append(module_files(name, country))
     packages = required_packages(modules)
     if packages:
         parts.append(package_patch(root, packages))
@@ -81,8 +87,18 @@ if __name__ == "__main__":
     for name in SWITCHES:
         parser.add_argument(f"--{name}", choices=["true", "false"], default="true")
     parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
+    parser.add_argument("--open-wifi", choices=["true", "false"], default=os.getenv("OPEN_WIFI", "false"))
+    parser.add_argument("--country", default=os.getenv("COUNTRY", "PA"))
     options = parser.parse_args()
+    if options.open_wifi not in ("true", "false"):
+        parser.error("OPEN_WIFI must be true or false")
     selected = [name for name in SWITCHES if getattr(options, name) == "true"]
     if options.wifi == "160":
         selected.append("wifi160")
-    apply_modules(options.root, selected, options.action == "check")
+    selected.append("region")
+    if options.open_wifi == "true":
+        selected.append("open_wifi")
+    try:
+        apply_modules(options.root, selected, options.action == "check", options.country.upper())
+    except ValueError as error:
+        parser.error(str(error))

@@ -1,0 +1,6 @@
+. /lib/functions/uci-defaults.sh
+
+[ "$(board_name)" = "zyxel,nbg7815" ] || exit 0
+board_config_update
+ucidef_set_country '@COUNTRY@'
+board_config_flush
