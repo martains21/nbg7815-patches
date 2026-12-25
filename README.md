@@ -34,3 +34,7 @@ Sources by André Valentin and Semih Baskan in ddimension/openwrt
 [BCSP loader](https://github.com/ddimension/openwrt/commit/1513f99),
 [stock PSKEY extraction](https://github.com/ddimension/openwrt/commit/ed2428c).
 No stock PSKEYs or alternate board binaries are bundled in this repository.
+
+## Read-only diagnostics
+
+Run `nbg7815-diag` on the router after boot. Disable inclusion with `DIAGNOSTICS=false`. The report shows the kernel, visible RGB controls, GPIO cooling command, hwmon temperatures, board layout, registered ath11k PHYs, Bluetooth UART and PSKEY file presence, and link speeds. It omits network credentials, MAC addresses and serial numbers. It does not measure fan RPM or test throughput. A present PSKEY file does not establish that the controller accepted it.

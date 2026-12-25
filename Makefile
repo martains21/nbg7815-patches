@@ -9,12 +9,13 @@ LED ?= true
 FAN ?= true
 THERMAL ?= true
 BLUETOOTH ?= true
+DIAGNOSTICS ?= true
 WIFI ?= 160
 
 .PHONY: baseline build check apply compile
 check apply:
 	python3 scripts/modules.py $@ "$(OPENWRT_DIR)" --led "$(LED)" --fan "$(FAN)" --thermal "$(THERMAL)" \
-		--bluetooth "$(BLUETOOTH)" --wifi "$(WIFI)"
+		--bluetooth "$(BLUETOOTH)" --wifi "$(WIFI)" --diagnostics "$(DIAGNOSTICS)"
 
 baseline build:
 	python3 scripts/checkout.py

@@ -26,6 +26,10 @@ on:
         description: CSR8811 Bluetooth support (powered off)
         type: boolean
         default: true
+      diagnostics:
+        description: Read-only NBG7815 hardware diagnostics
+        type: boolean
+        default: true
       wifi:
         description: 5 GHz layout (80 and stock coincide on 25.12.7)
         type: choice
@@ -53,6 +57,7 @@ jobs:
           FAN: ${{ github.event_name == 'push' || inputs.fan }}
           THERMAL: ${{ github.event_name == 'push' || inputs.thermal }}
           BLUETOOTH: ${{ github.event_name == 'push' || inputs.bluetooth }}
+          DIAGNOSTICS: ${{ github.event_name == 'push' || inputs.diagnostics }}
           WIFI: ${{ inputs.wifi || '160' }}
         run: make build
       - uses: actions/upload-artifact@v4

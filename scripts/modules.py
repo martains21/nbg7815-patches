@@ -8,6 +8,7 @@ import subprocess
 PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
+SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 
 
@@ -45,7 +46,7 @@ def apply_modules(root: Path, modules: list[str], check: bool) -> None:
         return
     parts = []
     for name in modules:
-        if name in ("bluetooth", "wifi160"):
+        if (MODULES / name).is_dir():
             parts.append(module_files(name))
         else:
             parts.append((PATCHES / f"{name}.patch").read_text())
@@ -68,7 +69,7 @@ def required_packages(modules: list[str]) -> list[str]:
         packages.append("kmod-hwmon-gpiofan")
     if "bluetooth" in modules:
         packages.extend(["bluez-utils", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
-    if "wifi160" in modules:
+    if "wifi160" in modules or "diagnostics" in modules:
         packages.extend(["ucode-mod-fs", "ucode-mod-digest"])
     return sorted(set(packages))
 
@@ -77,13 +78,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check", "apply"])
     parser.add_argument("root", type=Path)
-    parser.add_argument("--led", choices=["true", "false"], default="true")
-    parser.add_argument("--fan", choices=["true", "false"], default="true")
-    parser.add_argument("--thermal", choices=["true", "false"], default="true")
-    parser.add_argument("--bluetooth", choices=["true", "false"], default="true")
+    for name in SWITCHES:
+        parser.add_argument(f"--{name}", choices=["true", "false"], default="true")
     parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
     options = parser.parse_args()
-    selected = [name for name in ("led", "fan", "thermal", "bluetooth") if getattr(options, name) == "true"]
+    selected = [name for name in SWITCHES if getattr(options, name) == "true"]
     if options.wifi == "160":
         selected.append("wifi160")
     apply_modules(options.root, selected, options.action == "check")

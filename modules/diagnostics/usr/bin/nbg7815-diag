@@ -1,0 +1,60 @@
+#!/usr/bin/ucode
+// Read-only hardware inventory. No MAC addresses, SSIDs, keys or serial numbers.
+import { readfile, glob } from 'fs';
+import { sha256 } from 'digest';
+
+// Return trimmed sysfs text, or null for a missing or unreadable attribute.
+function attr(path) {
+	let value = readfile(path);
+	return value == null ? null : trim(value);
+}
+
+// Count sysfs objects without reporting identifying paths.
+function count(pattern) {
+	return length(glob(pattern) || []);
+}
+
+if (attr('/tmp/sysinfo/board_name') != 'zyxel,nbg7815') {
+	warn('Expected Zyxel NBG7815\n');
+	exit(1);
+}
+
+printf('Zyxel Armor G5 (NBG7815) – kernel %s\n', attr('/proc/sys/kernel/osrelease'));
+printf('RGB groups with intensity controls: %d / 9\n', count('/sys/class/leds/nbg7815:led*/multi_intensity'));
+let fans = 0;
+for (let dev in glob('/sys/class/thermal/cooling_device*') || []) {
+	if (attr(dev + '/type') != 'gpio-fan') continue;
+	fans++;
+	printf('Fan command: %s / %s (not measured RPM)\n', attr(dev + '/cur_state'), attr(dev + '/max_state'));
+}
+if (!fans) print('GPIO fan: no cooling device found\n');
+
+let sensors = 0;
+for (let dev in glob('/sys/class/hwmon/hwmon*') || []) {
+	let name = attr(dev + '/name');
+	if (name == 'tmp103') sensors++;
+	for (let file in glob(dev + '/temp*_input') || []) {
+		let value = attr(file);
+		if (value != null && match(value, /^-?[0-9]+$/))
+			printf('  %s %s: %.1f C\n', name, replace(file, /^.*hwmon\//, ''), int(value) / 1000.0);
+	}
+}
+printf('TMP103 devices: %d / 2\n', sensors);
+
+let bdf = readfile('/lib/firmware/ath11k/IPQ8074/hw2.0/board-2.bin');
+let digest = bdf ? sha256(bdf) : null;
+let layout = 'unknown';
+if (digest == '761595c62da165b11d6b62e9f8034d6443b600116fa2b8b232fad56d0aeddf2c') layout = '1 x 160 MHz';
+if (digest == '9171f9a0a58c32c63530c0bb9fbfe841ff04abec5a91f1054b5255d0067562d9') layout = '2 x 80 MHz';
+printf('5 GHz board layout: %s (capability only)\n', layout);
+printf('Registered ath11k platform PHYs: %d\n', count('/sys/bus/platform/drivers/ath11k/*/ieee80211/phy*'));
+printf('UART Bluetooth controllers: %d\n', count('/sys/class/tty/ttyMSM1/hci[0-9]*'));
+for (let file in ['csr8x11-a12-bt4.2-patch.psr', 'csr8x11-coex.psr'])
+	printf('  %s: %s\n', file, count('/etc/bluetooth/' + file) ? 'present' : 'missing');
+
+for (let port in ['wan', '10g', 'lan1', 'lan2', 'lan3', 'lan4']) {
+	let base = '/sys/class/net/' + port;
+	let state = attr(base + '/operstate');
+	let speed = state == 'up' ? attr(base + '/speed') : null;
+	printf('%s: %s%s\n', port, state || 'unavailable', int(speed) > 0 ? ' ' + speed + ' Mbit/s' : '');
+}
