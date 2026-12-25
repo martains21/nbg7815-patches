@@ -125,7 +125,7 @@ def required_packages(modules: list[str]) -> list[str]:
     if "led" in modules:
         packages.append("kmod-leds-lp5569")
     if "extended_storage" in modules:
-        packages.extend(["kmod-fs-ext4", "block-mount", "blkid", "lsblk", "losetup", "rsync"])
+        packages.extend(["kmod-fs-ext4", "block-mount", "blkid", "lsblk", "losetup", "rsync", "e2fsprogs"])
     if "pwm" in modules:
         packages.extend(["kmod-gpio-pwm", "kmod-hwmon-pwmfan"])
     elif "fan" in modules:

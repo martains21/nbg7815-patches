@@ -1,0 +1,17 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+START=12
+
+boot() {
+	[ -f /tmp/nbg7815-storage-firstboot ] || return 0
+	[ ! -e /tmp/.failsafe ] || return 0
+	# Do not reboot until the one-shot UCI default has been removed.
+	[ ! -e /etc/uci-defaults/99_nbg7815_storage ] || return 0
+	if /usr/sbin/nbg7815-extroot auto > /tmp/nbg7815-storage.log 2>&1; then
+		logger -t nbg7815-storage "Extroot prepared. Rebooting once."
+		sync
+		reboot
+	else
+		logger -t nbg7815-storage "$(cat /tmp/nbg7815-storage.log)"
+	fi
+}

@@ -8,12 +8,64 @@ fail() {
 	exit 1
 }
 
+# Only accept the documented 512-byte-sector layout. OEM GPT names vary.
+check_partition() {
+	local part="/sys/block/mmcblk0/mmcblk0p$1"
+	[ "$(cat "$part/start")" = "$2" ] && [ "$(cat "$part/size")" = "$3" ] ||
+		fail "Unexpected p$1 geometry"
+	if [ -n "${4:-}" ]; then
+		grep -Fxq "PARTNAME=$4" "$part/uevent" || fail "Unexpected p$1 name"
+	fi
+}
+
+detect_target() {
+	[ "$(cat /sys/block/mmcblk0/queue/logical_block_size)" = 512 ] || fail "Unknown sector size"
+	check_partition 1 34 16384
+	check_partition 2 16418 2048
+	check_partition 3 18466 12288 0:HLOS
+	check_partition 4 30754 122880 rootfs
+	check_partition 5 153634 8192 0:WIFIFW
+	check_partition 6 161826 2048
+	check_partition 7 163874 12288 0:HLOS_1
+	check_partition 8 176162 122880 rootfs_1
+	check_partition 9 299042 8192 0:WIFIFW_1
+	check_partition 10 307234 1048576
+	check_partition 11 1355810 5767168
+	[ ! -e /sys/block/mmcblk0/mmcblk0p12 ] || fail "Unexpected extra partition"
+	dev=/dev/mmcblk0p11
+	uuid=$(blkid -p -s UUID -o value "$dev") || fail "Cannot identify p11"
+}
+
+check_mount() {
+	local enabled target device id label
+	config_get_bool enabled "$1" enabled 1
+	[ "$enabled" = 1 ] || return 0
+	config_get target "$1" target
+	config_get device "$1" device
+	config_get id "$1" uuid
+	config_get label "$1" label
+	case "$target" in /overlay|/) fail "An overlay or root mount is already configured" ;; esac
+	if [ "$device" = "$dev" ] || [ "$id" = "$uuid" ] ||
+		{ [ -n "$label" ] && [ "$label" = "$(blkid -p -s LABEL -o value "$dev")" ]; }; then
+		fail "Partition already reserved in fstab"
+	fi
+}
+
+check_fstab() (
+	# OpenWrt config functions use unset shell variables.
+	set +eu
+	. /lib/functions.sh
+	config_load fstab || fail "Cannot load fstab"
+	config_foreach check_mount mount
+	exit 0
+)
+
 check_target() {
 	[ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || fail "Wrong board"
 	[ "$(cat /sys/block/mmcblk0/device/type)" = MMC ] || fail "Expected internal eMMC"
 	[ -b "$dev" ] || fail "Expected an eMMC partition"
 	[ "$(blkid -p -s TYPE -o value "$dev")" = ext4 ] || fail "Expected ext4"
-	[ "$(blkid -p -s LABEL -o value "$dev")" = G5-OVERLAY ] || fail "Expected G5-OVERLAY label"
+	[ "$mode" = auto ] || [ "$(blkid -p -s LABEL -o value "$dev")" = G5-OVERLAY ] || fail "Expected G5-OVERLAY label"
 	[ "$(blkid -p -s UUID -o value "$dev")" = "$uuid" ] || fail "UUID mismatch"
 	[ "$(blkid -t "UUID=$uuid" -o device)" = "$dev" ] || fail "UUID must identify only this partition"
 	read -r number < "/sys/class/block/${dev##*/}/dev"
@@ -29,9 +81,8 @@ check_target() {
 	uci -q show fstab >/dev/null || fail "Missing fstab"
 	pending=$(uci changes fstab)
 	[ -z "$pending" ] || fail "Commit or revert pending fstab changes"
-	if uci -q get fstab.g5ext >/dev/null || uci -q show fstab | grep -Eq "[.]target='(/overlay|/)'$"; then
-		fail "An overlay or root mount is already configured"
-	fi
+	if uci -q get fstab.g5ext >/dev/null; then fail "Existing g5ext configuration"; fi
+	check_fstab
 }
 
 # Reject even hidden entries. A newly created ext4 volume may contain lost+found.
@@ -44,35 +95,93 @@ check_empty() {
 	done
 }
 
+# Preserve unrelated OEM files. Never adopt another installation's overlay.
+check_layout() {
+	local name
+	if [ "$mode" != auto ]; then check_empty; return; fi
+	for name in etc sysupgrade.tgz .g5-stage .g5-owner upper work; do
+		[ ! -L "$tmp/$name" ] || fail "Reserved symlink: $name"
+	done
+	for name in etc sysupgrade.tgz .g5-stage; do
+		[ ! -e "$tmp/$name" ] || fail "Conflicting file: $name"
+	done
+	if [ -e "$tmp/.g5-owner" ]; then
+		[ -f "$tmp/.g5-owner" ] && [ "$(cat "$tmp/.g5-owner")" = "nbg7815-v1 $uuid" ] &&
+			[ -d "$tmp/upper" ] && [ -d "$tmp/work" ] || fail "Unknown or incomplete overlay"
+	else
+		[ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ] || fail "Unmanaged overlay"
+	fi
+}
+
+prepare_overlay() {
+	local stage="$tmp/.g5-stage" previous
+	mkdir -m 700 "$stage"
+	mkdir "$stage/work"
+	rsync -aHAX --numeric-ids /overlay/upper/ "$stage/upper/"
+	sync
+	if [ -f "$tmp/.g5-owner" ]; then
+		previous=$(mktemp -d "$tmp/.g5-previous.XXXXXX")
+		mv "$tmp/upper" "$tmp/work" "$previous/"
+	fi
+	mv "$stage/upper" "$stage/work" "$tmp/"
+	if [ "$mode" = auto ] && [ ! -e "$tmp/.g5-owner" ]; then
+		printf 'nbg7815-v1 %s\n' "$uuid" > "$tmp/.g5-owner"
+	fi
+	rmdir "$stage"
+}
+
 cleanup() {
 	if [ "$mounted" = 1 ]; then umount "$tmp" || return 1; fi
 	rmdir "$tmp"
 }
 
-[ "$#" = 3 ] || fail "Usage: nbg7815-extroot check|enable /dev/mmcblk0p10|/dev/mmcblk0p11 UUID"
-case "$1" in check|enable) ;; *) fail "Expected check or enable" ;; esac
-dev=$2
-uuid=$3
-case "$dev" in /dev/mmcblk0p10|/dev/mmcblk0p11) ;; *) fail "Unsupported partition" ;; esac
+mode=${1:-}
+case "$mode" in
+	auto)
+		[ "$#" = 1 ] && [ -f /tmp/nbg7815-storage-firstboot ] || fail "First boot only"
+		loop=
+		while read -r source target filesystem options rest; do
+			[ "$target" = /overlay ] || continue
+			case "$source:$filesystem:$options" in
+				/dev/loop[0-9]*:ext4:rw,*|/dev/loop[0-9]*:f2fs:rw,*) loop=${source##*/} ;;
+			esac
+		done < /proc/mounts
+		[ -n "$loop" ] || fail "Expected standard writable OpenWrt loop overlay"
+		case "$(cat "/sys/block/$loop/loop/backing_file")" in
+			/dev/mmcblk0p4|/dev/mmcblk0p8|/dev/root) ;;
+			*) fail "Unexpected overlay backing device" ;;
+		esac
+		detect_target
+		;;
+	check|enable)
+		[ "$#" = 3 ] || fail "Expected check|enable DEVICE UUID"
+		dev=$2
+		uuid=$3
+		case "$dev" in /dev/mmcblk0p10|/dev/mmcblk0p11) ;; *) fail "Unsupported partition" ;; esac
+		;;
+	*) fail "Expected check or enable" ;;
+esac
 case "$uuid" in ''|*[!0-9a-fA-F-]*) fail "Invalid UUID" ;; esac
 [ "${#uuid}" = 36 ] || fail "Expected a 36-character UUID"
 check_target
+if [ "$mode" = auto ]; then
+	e2fsck -fn "$dev" || fail "Filesystem check failed"
+fi
 tmp=$(mktemp -d)
 mounted=0
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
-check_empty
+check_layout
 echo "Checked $dev ($uuid)"
-[ "$1" = enable ] || exit 0
+[ "$mode" != check ] || exit 0
 umount "$tmp"
 mounted=0
 mount -t ext4 -o nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
-check_empty
-mkdir "$tmp/work"
-rsync -aHAX --numeric-ids /overlay/upper/ "$tmp/upper/"
+check_layout
+prepare_overlay
 sync
 umount "$tmp"
 mounted=0
@@ -82,4 +191,4 @@ uci set fstab.g5ext.target=/overlay
 uci set fstab.g5ext.fstype=ext4
 uci set fstab.g5ext.enabled=1
 uci commit fstab
-echo "Prepared $dev. Reboot manually and verify the /overlay mount."
+echo "Prepared $dev. Verify the /overlay mount after reboot."

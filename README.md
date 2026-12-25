@@ -9,7 +9,7 @@ Use **Run workflow** with the default stable release or a numbered version. Sche
 
 `PWM=true` requires FAN. This experimental alternative uses Linux pwm-gpio on GPIO21 at 25 kHz and pwm-fan with kernel thermal states 0/204/255. Full duty starts at 80 °C with 5 °C hysteresis. GPIO reference from [shaggitza](https://github.com/shaggitza/nbg7815-nss-builds). Confirm reliable spin-up on hardware before use. The normal GPIO fan is the default.
 
-`EXTENDED_STORAGE=true` adds manual extroot support. `RUSSIAN=true` includes Russian LuCI translations. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
+`EXTENDED_STORAGE=true` automatically prepares extroot on the documented 2.75 GiB ext4 p11 layout and reboots once. Select it again on upgrades. Old upper layers remain on disk, isolated from the new firmware. See [storage and recovery](docs/storage.ru.md). `RUSSIAN=true` includes Russian LuCI translations. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
 
 ## Experimental backports for OpenWrt 25.12.7
 
@@ -30,7 +30,7 @@ CPUFREQ, STEERING, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI defaul
 | FAN | GPIO fan and CPU thermal trip, experimental 65 °C on / 58 °C off | [cooling](https://github.com/openwrt/openwrt/commit/f29dfe25b) |
 | THERMAL | Second I²C bus and TMP103 | [sensor](https://github.com/openwrt/openwrt/commit/f29dfe25b), [SPI fix](https://github.com/openwrt/openwrt/commit/04860d8c2) |
 
-Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No automatic storage migration. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
+Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. Storage migration is disabled by default. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
 
 
 ## Fan and RGB controls

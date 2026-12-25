@@ -63,7 +63,7 @@ on:
         type: boolean
         default: false
       extended_storage:
-        description: Include manual extroot migration (no automatic repartition)
+        description: Auto-expand overlay on compatible p11 at first boot (one reboot)
         type: boolean
         default: false
       russian:
@@ -83,6 +83,10 @@ permissions:
   contents: read
 jobs:
   firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: ${{ fromJSON(github.event_name == 'push' && '[false,true]' || (inputs.extended_storage && '[true]' || '[false]')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -114,7 +118,7 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           G5_REPORT: dist/modules.txt
           PWM: ${{ github.event_name == 'workflow_dispatch' && inputs.pwm }}
-          EXTENDED_STORAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.extended_storage }}
+          EXTENDED_STORAGE: ${{ matrix.storage }}
           RUSSIAN: ${{ github.event_name == 'workflow_dispatch' && inputs.russian }}
           EXTRA_PACKAGES: ${{ inputs.extra_packages }}
           LED: ${{ github.event_name != 'workflow_dispatch' || inputs.led }}
@@ -135,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.daily.outputs.cache-hit != 'true'
         with:
-          name: ${{ steps.release.outputs.label }}-${{ inputs.open_wifi && 'open-wifi' || 'wifi-off' }}
+          name: ${{ steps.release.outputs.label }}-${{ matrix.storage && 'auto-extroot' || 'standard' }}-${{ inputs.open_wifi && 'open-wifi' || 'wifi-off' }}
           path: dist/
           if-no-files-found: error
       - name: Mark successful scheduled build

@@ -10,7 +10,7 @@ class StorageTest(unittest.TestCase):
     def test_migration(self) -> None:
         """Only explicit enable on an empty, idle volume may commit fstab."""
         source = Path("modules/storage/usr/sbin/nbg7815-extroot").read_text()
-        source = source.replace("[ -b ", "[ -f ")
+        source = source.replace("[ -b ", "[ -f ").replace(". /lib/functions.sh", ". ./functions")
         for prefix in ("tmp/sysinfo", "sys/", "proc/", "overlay/", "dev/mmc"):
             source = source.replace("/" + prefix, "./" + prefix)
         mock = """
@@ -30,7 +30,7 @@ mount() {
 umount() { :; }
 mktemp() { mkdir volume && echo volume; }
 rmdir() { :; }
-rsync() { echo copied >> commands; }
+rsync() { mkdir "$4"; echo copied >> commands; }
 sync() { :; }
 expected=11111111-2222-3333-4444-555555555555
 scenario=$4
@@ -41,6 +41,7 @@ set -- "$1" "$2" "$3"
                 root = Path(temp)
                 for name, value in (
                     ("tmp/sysinfo/board_name", "zyxel,nbg7815"),
+                    ("functions", "config_load() { :; }; config_foreach() { :; }"),
                     ("sys/block/mmcblk0/device/type", "MMC"),
                     ("sys/class/block/mmcblk0p10/dev", "179:10"),
                     ("dev/mmcblk0p10", ""), ("proc/mounts", "loop /overlay ext4 rw"),
@@ -62,3 +63,138 @@ set -- "$1" "$2" "$3"
                 self.assertEqual("copied" in commands, scenario == "enable")
                 if scenario == "check":
                     self.assertIn("ro,noload", (root / "mounts").read_text())
+
+
+class AutomaticStorageTest(unittest.TestCase):
+    def setUp(self) -> None:
+        """Model a stock GPT and an OEM file on the existing ext4 filesystem."""
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.volume = self.root / "volume"
+        self.volume.mkdir()
+        (self.volume / "oem").write_text("keep")
+        for path, value in (
+            ("tmp/sysinfo/board_name", "zyxel,nbg7815"),
+            ("tmp/nbg7815-storage-firstboot", ""),
+            ("sys/block/mmcblk0/device/type", "MMC"),
+            ("sys/block/mmcblk0/queue/logical_block_size", "512"),
+            ("sys/block/loop0/loop/backing_file", "/dev/mmcblk0p4"),
+            ("sys/class/block/mmcblk0p11/dev", "179:11"),
+            ("proc/mounts", "/dev/loop0 /overlay f2fs rw,noatime 0 0"),
+            ("proc/self/mountinfo", "1 2 7:0 /"),
+            ("dev/mmcblk0p11", ""),
+            ("overlay/upper/settings", "initial"),
+            ("commands", ""),
+        ):
+            self.write(path, value)
+        start = 34
+        for index, (size, name) in enumerate((
+            (16384, "rootfs_data"), (2048, "header"), (12288, "0:HLOS"),
+            (122880, "rootfs"), (8192, "0:WIFIFW"), (2048, "header_1"),
+            (12288, "0:HLOS_1"), (122880, "rootfs_1"), (8192, "0:WIFIFW_1"),
+            (1048576, "nbg"), (5767168, "appdata")
+        ), 1):
+            directory = f"sys/block/mmcblk0/mmcblk0p{index}"
+            self.write(directory + "/start", str(start))
+            self.write(directory + "/size", str(size))
+            self.write(directory + "/uevent", "PARTNAME=" + name)
+            start += size
+
+    def write(self, name: str, value: str) -> None:
+        """Write a newline-terminated simulated kernel attribute."""
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n")
+
+    def migrate(self, scenario: str = "normal") -> subprocess.CompletedProcess:
+        """Run real checks and directory moves, substituting only system interfaces."""
+        source = Path("modules/storage/usr/sbin/nbg7815-extroot").read_text()
+        source = source.replace("[ -b ", "[ -f ").replace(". /lib/functions.sh", ". ./functions")
+        for prefix in ("tmp/", "sys/", "proc/", "overlay/", "dev/mmc"):
+            source = source.replace(" /" + prefix, " ./" + prefix).replace('"/' + prefix, '"./' + prefix)
+        source = source.replace("dev=/dev/mmc", "dev=./dev/mmc")
+        self.write("functions", """
+config_load() { :; }
+config_foreach() { "$1" section; }
+config_get_bool() { enabled=0; if [ "$scenario" = enabled ]; then enabled=1; fi; }
+config_get() { target=/overlay; device=; id=; label=; }
+""")
+        mock = """
+scenario=$1
+set -- auto
+blkid() {
+    case "$3" in
+        TYPE) echo ext4 ;;
+        UUID) echo 11111111-2222-3333-4444-555555555555 ;;
+        *) echo "$dev" ;;
+    esac
+}
+uci() { echo "$*" >> commands; [ "$*" != "-q get fstab.g5ext" ]; }
+e2fsck() { [ "$scenario" != dirty ]; }
+mount() { echo "$*" >> commands; }
+umount() { :; }
+mktemp() { if [ "$#" = 1 ]; then echo volume; else command mktemp "$@"; fi; }
+rmdir() { if [ "$1" != volume ]; then command rmdir "$1"; fi; }
+rsync() { [ "$scenario" != full ] && cp -R ./overlay/upper "$4"; }
+sync() { :; }
+"""
+        return subprocess.run(["sh", "-c", mock + source, "test", scenario],
+                              cwd=self.root, capture_output=True, text=True)
+
+    def test_upgrade(self) -> None:
+        """Keep OEM data and old files isolated while restoring the new system's settings."""
+        result = self.migrate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("commit fstab", (self.root / "commands").read_text())
+        self.write("volume/upper/old-package", "legacy")
+        self.write("proc/mounts", "/dev/mmcblk0p11 /overlay ext4 rw,noatime 0 0")
+        self.assertNotEqual(self.migrate().returncode, 0)
+        self.assertEqual(list(self.volume.glob(".g5-previous.*")), [])
+        self.write("proc/mounts", "/dev/loop0 /overlay f2fs rw,noatime 0 0")
+        self.write("overlay/upper/settings", "restored")
+        result = self.migrate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.volume / "upper/settings").read_text(), "restored\n")
+        self.assertFalse((self.volume / "upper/old-package").exists())
+        self.assertEqual(len(list(self.volume.glob(".g5-previous.*/upper/old-package"))), 1)
+        self.assertEqual((self.volume / "oem").read_text(), "keep")
+
+    def test_refusals(self) -> None:
+        """Reject conflicts and incomplete copies before changing any boot setting."""
+        for case in ("enabled", "dirty", "full"):
+            with self.subTest(case=case):
+                self.assertNotEqual(self.migrate(case).returncode, 0)
+        self.assertTrue((self.volume / ".g5-stage").exists())
+        self.assertNotEqual(self.migrate().returncode, 0)
+        self.assertNotIn("set fstab", (self.root / "commands").read_text())
+
+    def test_unknown_layout(self) -> None:
+        """An off-by-one sector difference must prevent even the test mount."""
+        self.write("sys/block/mmcblk0/mmcblk0p11/start", "1355811")
+        result = self.migrate()
+        self.assertIn("Unexpected p11 geometry", result.stderr)
+        self.assertEqual((self.root / "commands").read_text().strip(), "")
+
+    def test_boot_gate(self) -> None:
+        """Only a successful one-shot migration may request a reboot, never failsafe."""
+        service = Path("modules/storage/etc/init.d/nbg7815-storage").read_text()
+        service = service.replace("/tmp/", "./tmp/").replace("/etc/uci-defaults/", "./")
+        service = service.replace("/usr/sbin/nbg7815-extroot auto", 'return_code "$1"')
+        service += """
+return_code() { return "$1"; }
+logger() { :; }
+sync() { :; }
+reboot() { echo reboot; }
+boot 1
+touch 99_nbg7815_storage
+boot 0
+mv 99_nbg7815_storage tmp/.failsafe
+boot 0
+mv tmp/.failsafe inactive
+boot 0
+mv tmp/nbg7815-storage-firstboot consumed
+boot 0
+"""
+        result = subprocess.run(["sh", "-c", service], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.stdout, "reboot\n", result.stderr)
