@@ -32,10 +32,13 @@ Adapted from OpenWrt f29dfe25b (Balanced 65/58 C) by André Valentin (fan and th
  	mdio_pins: mdio-pins {
  		mdc {
  			pins = "gpio68";
-@@ -447,3 +463,20 @@
+@@ -447,3 +463,23 @@
  
  	qcom,ath11k-calibration-variant = "Zyxel-NBG7815";
  };
++
++#define G5_FULL_SPEED 1
++#include "ipq8074-nbg7815-cooling.dtsi"
 +
 +&cluster_thermal {
 +	trips {

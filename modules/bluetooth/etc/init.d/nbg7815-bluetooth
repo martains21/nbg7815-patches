@@ -20,17 +20,18 @@ gen_mac_psr() {
 		> /tmp/nbg7815-mac.psr
 }
 
-# The PSKEY files are Zyxel's and are not shipped. The usual install leaves
-# the stock firmware in the other slot, so read them from there once. The
-# kernel refuses to mount the stock squashfs (non-standard xz options), but
-# unsquashfs reads it.
-copy_stock_psr() {
-	local idx slot part dev tmp file
+# Require a regular PSR with at least one key in the loader's syntax.
+has_keys() {
+	[ -f "$1" ] && [ ! -L "$1" ] && grep -Eq '^&[[:xdigit:]]+[[:blank:]]*=[[:blank:]]*[[:xdigit:]]+' "$1"
+}
 
+# Saved or privately embedded keys take priority over the inactive slot.
+copy_stock_psr() {
+	local idx slot part dev tmp file missing=0
 	for file in $STOCK_PSR; do
-		[ -r /etc/bluetooth/$file ] || break
+		has_keys "/etc/bluetooth/$file" || missing=1
 	done
-	[ -r /etc/bluetooth/$file ] && return 0
+	[ "$missing" = 1 ] || return 0
 
 	command -v unsquashfs >/dev/null || {
 		logger -t nbg7815-bluetooth "no PSKEY files; install squashfs-tools-unsquashfs to take them from the stock firmware"
@@ -53,8 +54,8 @@ copy_stock_psr() {
 		etc/bluetooth/csr8x11-coex.psr >/dev/null 2>&1
 	mkdir -p /etc/bluetooth
 	for file in $STOCK_PSR; do
-		[ -r /etc/bluetooth/$file ] && continue
-		[ -s "$tmp/root/etc/bluetooth/$file" ] && [ ! -L "$tmp/root/etc/bluetooth/$file" ] || continue
+		[ ! -e "/etc/bluetooth/$file" ] && [ ! -L "/etc/bluetooth/$file" ] || continue
+		has_keys "$tmp/root/etc/bluetooth/$file" || continue
 		cp "$tmp/root/etc/bluetooth/$file" /etc/bluetooth/ 2>/dev/null &&
 			logger -t nbg7815-bluetooth "$file taken from the stock firmware in $part"
 	done
@@ -64,7 +65,10 @@ copy_stock_psr() {
 load_psr() {
 	local file result
 	for file in $STOCK_PSR; do
-		[ -r "/etc/bluetooth/$file" ] || continue
+		if ! has_keys "/etc/bluetooth/$file"; then
+			logger -t nbg7815-bluetooth "Missing or invalid $file, skipping optional controller patch"
+			continue
+		fi
 		result=$(nbg7815-bt-pskey "$BLE_SERIAL" "/etc/bluetooth/$file" 2>&1)
 		logger -t nbg7815-bluetooth "$result"
 	done

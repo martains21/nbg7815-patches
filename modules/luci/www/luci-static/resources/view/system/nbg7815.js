@@ -23,7 +23,7 @@ return view.extend({
 		if (uci.get('nbg7815', 'fan')) {
 			const fan = map.section(form.NamedSection, 'fan', 'cooling', _('Cooling'));
 			const profile = fan.option(form.ListValue, 'profile', _('Fan profile'),
-				_('The kernel switches the fan using the CPU cluster temperature. Values show on / off thresholds.'));
+				_('CPU on / off thresholds are shown below. Board sensors (60 / 53 °C), 10G PHY (70 / 63 °C), Wi-Fi and NSS (75 / 68 °C) can independently request full speed when available.'));
 			profile.value('silent', _('Silent') + ' (75 / 68 °C)');
 			profile.value('balanced', _('Balanced') + ' (65 / 58 °C)');
 			profile.value('performance', _('Performance') + ' (55 / 48 °C)');

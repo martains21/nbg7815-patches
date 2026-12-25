@@ -1,0 +1,67 @@
+diff --git a/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815-cooling.dtsi b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815-cooling.dtsi
+new file mode 100644
+--- /dev/null
++++ b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815-cooling.dtsi
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// One shared kernel cooling device. Keep CPU throttling and shutdown trips intact.
++&aqr113c {
++	#thermal-sensor-cells = <0>;
++};
++
++&blsp1_i2c2 {
++	g5_board: tmp103@70 {
++		#thermal-sensor-cells = <0>;
++	};
++};
++
++#define G5_COOLING(id, threshold) \
++	polling-delay = <5000>; \
++	trips { \
++		id: fan-active { \
++			temperature = <threshold>; \
++			hysteresis = <7000>; \
++			type = "active"; \
++		}; \
++	}; \
++	cooling-maps { \
++		g5-fan { \
++			trip = <&id>; \
++			cooling-device = <&fan G5_FULL_SPEED G5_FULL_SPEED>; \
++		}; \
++	};
++
++&{/thermal-zones} {
++	g5-board {
++		thermal-sensors = <&g5_board>;
++		polling-delay-passive = <1000>;
++		G5_COOLING(g5_board_hot, 60000)
++	};
++
++#ifdef G5_SECOND_TMP103
++	g5-aux {
++		thermal-sensors = <&g5_aux>;
++		polling-delay-passive = <1000>;
++		G5_COOLING(g5_aux_hot, 60000)
++	};
++#endif
++
++	g5-10g {
++		thermal-sensors = <&aqr113c>;
++		polling-delay-passive = <1000>;
++		G5_COOLING(g5_phy_hot, 70000)
++	};
++
++	wcss-phya0-thermal {
++		G5_COOLING(g5_wifi0_hot, 75000)
++	};
++
++	wcss-phya1-thermal {
++		G5_COOLING(g5_wifi1_hot, 75000)
++	};
++
++	nss-top-thermal {
++		G5_COOLING(g5_nss_hot, 75000)
++	};
++};
++#undef G5_COOLING

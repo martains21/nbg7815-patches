@@ -37,6 +37,23 @@ for (let dev in glob('/sys/class/thermal/cooling_device*') || []) {
 }
 if (!fans) print('GPIO fan: no cooling device found\n');
 
+// Only report trips actually bound to the board fan.
+for (let zone in glob('/sys/class/thermal/thermal_zone*') || []) {
+	for (let link in glob(zone + '/cdev[0-9]*') || []) {
+		let type = attr(link + '/type');
+		if (type != 'gpio-fan' && type != 'pwm-fan') continue;
+		let trip = zone + '/trip_point_' + attr(link + '_trip_point');
+		if (attr(trip + '_type') != 'active') continue;
+		let on = attr(trip + '_temp');
+		let hyst = attr(trip + '_hyst');
+		let temp = attr(zone + '/temp');
+		if (on == null || hyst == null) continue;
+		printf('Fan zone %s: %s, on/off %.1f/%.1f C\n', attr(zone + '/type'),
+			temp == null ? 'unavailable' : sprintf('%.1f C', int(temp) / 1000.0),
+			int(on) / 1000.0, (int(on) - int(hyst)) / 1000.0);
+	}
+}
+
 let sensors = 0;
 for (let dev in glob('/sys/class/hwmon/hwmon*') || []) {
 	let name = attr(dev + '/name');

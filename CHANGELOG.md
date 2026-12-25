@@ -1,3 +1,8 @@
+# 0.4.0 (experimental)
+
+* Bind board, 10G PHY, WCSS and NSS Top sensors to the kernel fan and report active fan trips.
+* Check local Bluetooth PSR files before skipping extraction from the stock slot.
+
 # 0.3.0 (experimental)
 
 * Opt-in factory GPT merge with verified p11 file copy and staged ext4 growth.

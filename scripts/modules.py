@@ -96,6 +96,8 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
         if name in ("led", "fan", "thermal", "open_wifi"):
             patch = "pwm" if name == "fan" and "pwm" in modules else name
             parts.append((PATCHES / f"{patch}.patch").read_text())
+        if name == "fan":
+            parts.append((PATCHES / "cooling.patch").read_text())
         if name == "extended_storage":
             name = "storage"
         if name not in ("fan", "thermal", "pwm"):

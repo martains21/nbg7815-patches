@@ -22,8 +22,8 @@ msgstr "Охлаждение"
 msgid "Fan profile"
 msgstr "Профиль вентилятора"
 
-msgid "The kernel switches the fan using the CPU cluster temperature. Values show on / off thresholds."
-msgstr "Ядро управляет вентилятором по температуре кластера процессора. Указаны пороги включения и выключения."
+msgid "CPU on / off thresholds are shown below. Board sensors (60 / 53 °C), 10G PHY (70 / 63 °C), Wi-Fi and NSS (75 / 68 °C) can independently request full speed when available."
+msgstr "Ниже указаны пороги включения и выключения по CPU. Датчики платы (60 / 53 °C), порта 10G (70 / 63 °C), Wi-Fi и NSS (75 / 68 °C) независимо включают полные обороты, если доступны."
 
 msgid "Silent"
 msgstr "Тихий"

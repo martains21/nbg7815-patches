@@ -35,6 +35,10 @@ Backports by adaptation of work by André Valentin and Semih Baskan. The USB reg
 
 ## Fan and RGB controls
 
+[Охлаждение и сохранение PSKEY](docs/hardware.ru.md)
+
+The kernel also accepts independent full-speed requests from available TMP103 sensors (60/53 °C), the AQR113C (70/63 °C), WCSS A0/A1 and NSS Top (75/68 °C). These experimental thresholds are fixed across CPU profiles. Check Fan zone lines in nbg7815-diag for actual bindings.
+
 The standard LuCI menu **System → Armor G5 hardware** uses UCI config `/etc/config/nbg7815`. Save & Apply triggers a service reload. The page only includes sections for enabled hardware. Set `LUCI_CONTROLS=false` to omit the menu, view and ACL while keeping CLI control. Standard LuCI packages are unchanged. The extra files are updated with the firmware.
 
 | FAN_PROFILE | Start / stop | Purpose |
