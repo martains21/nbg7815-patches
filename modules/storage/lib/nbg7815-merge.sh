@@ -74,7 +74,7 @@ g5_merge_factory() {
 	plan=$(mktemp -d)
 	mkdir "$plan/p10"
 	mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$plan/p10"
-	for path in upper work etc .g5-owner .g5-factory .g5-stage sysupgrade.tgz; do
+	for path in upper work etc .g5-retired .g5-owner .g5-factory .g5-stage sysupgrade.tgz; do
 		if [ -e "$plan/p10/$path" ] || [ -L "$plan/p10/$path" ]; then
 			umount "$plan/p10"
 			fail "Reserved path on p10: $path"

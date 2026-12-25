@@ -1,3 +1,8 @@
+# 0.4.1 (experimental)
+
+* Retire the previous overlay only until the replacement passes late boot checks.
+* Preserve user data outside upper/work and leave older unmarked archives alone.
+
 # 0.4.0 (experimental)
 
 * Bind board, 10G PHY, WCSS and NSS Top sensors to the kernel fan and report active fan trips.

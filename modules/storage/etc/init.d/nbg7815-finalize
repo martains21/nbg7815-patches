@@ -1,0 +1,35 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+START=99
+
+# Finalize only a completed handover on the actual writable root.
+boot() {
+	local old=/overlay/.g5-retired dev uuid source target fs options rest path root_ok=0
+	[ -d "$old" ] && [ ! -L "$old" ] || return 0
+	[ "$(board_name)" = zyxel,nbg7815 ] && [ ! -e /tmp/.failsafe ] || return 1
+	[ ! -e /overlay/.g5-stage ] && [ ! -e /overlay/.g5-resize ] || return 1
+	while read -r source target fs options rest; do
+		case "$target:$fs:$options" in
+			/overlay:ext4:rw,*) dev=$source ;;
+			/:overlay:rw,*,upperdir=/overlay/upper,*) root_ok=1 ;;
+		esac
+	done < /proc/mounts
+	[ "$root_ok" = 1 ] || return 1
+	case "$dev" in /dev/mmcblk0p10|/dev/mmcblk0p11) ;; *) return 1 ;; esac
+	uuid=$(blkid -p -s UUID -o value "$dev") || return 1
+	[ -n "$uuid" ] || return 1
+	for path in /overlay/.g5-owner "$old/ready"; do
+		[ -f "$path" ] && [ ! -L "$path" ] && [ "$(cat "$path")" = "nbg7815-v1 $uuid" ] || return 1
+	done
+	for path in /overlay/upper /overlay/work "$old/upper" "$old/work"; do
+		[ -d "$path" ] && [ ! -L "$path" ] || return 1
+	done
+	[ -r /proc/self/mountinfo ] || return 1
+	while read -r id parent number root path rest; do
+		case "$path" in "$old"|"$old"/*) return 1 ;; esac
+	done < /proc/self/mountinfo
+	ubus call system board >/dev/null || return 1
+	rm -rf "$old/upper" "$old/work" || return 1
+	rm "$old/ready" && rmdir "$old" || return 1
+	logger -t nbg7815-storage "Previous upper and work removed after extroot startup"
+}

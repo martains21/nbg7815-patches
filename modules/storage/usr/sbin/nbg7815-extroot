@@ -116,7 +116,7 @@ check_empty() {
 check_layout() {
 	local name
 	if [ "$mode" != auto ]; then check_empty; return; fi
-	for name in etc sysupgrade.tgz .g5-stage .g5-owner upper work; do
+	for name in etc sysupgrade.tgz .g5-stage .g5-retired .g5-owner upper work; do
 		[ ! -L "$tmp/$name" ] || fail "Reserved symlink: $name"
 	done
 	if [ "$merged" = 1 ]; then
@@ -127,7 +127,7 @@ check_layout() {
 	else
 		[ ! -e "$tmp/etc" ] || fail "Conflicting etc directory"
 	fi
-	for name in sysupgrade.tgz .g5-stage; do
+	for name in sysupgrade.tgz .g5-stage .g5-retired; do
 		[ ! -e "$tmp/$name" ] || fail "Conflicting file: $name"
 	done
 	if [ -e "$tmp/.g5-owner" ]; then
@@ -150,7 +150,8 @@ prepare_overlay() {
 	fi
 	sync
 	if [ "$merged" = 1 ] || [ -f "$tmp/.g5-owner" ]; then
-		previous=$(mktemp -d "$tmp/.g5-previous.XXXXXX")
+		previous="$tmp/.g5-retired"
+		mkdir -m 700 "$previous"
 		mv "$tmp/upper" "$tmp/work" "$previous/"
 	fi
 	mv "$stage/upper" "$stage/work" "$tmp/"
@@ -158,6 +159,10 @@ prepare_overlay() {
 		printf 'nbg7815-v1 %s\n' "$uuid" > "$tmp/.g5-owner"
 	fi
 	rmdir "$stage"
+	if [ -n "${previous:-}" ]; then
+		sync
+		printf 'nbg7815-v1 %s\n' "$uuid" > "$previous/ready"
+	fi
 }
 
 cleanup() {

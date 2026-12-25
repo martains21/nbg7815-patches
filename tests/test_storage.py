@@ -153,6 +153,22 @@ sync() { :; }
         (self.volume / "upper").mkdir()
         (self.volume / "work").mkdir()
 
+    def finalize(self, scenario: str = "normal") -> int:
+        """Run the actual cleanup against the temporary volume only."""
+        service = Path("modules/storage/etc/init.d/nbg7815-finalize").read_text()
+        service = service.replace("/overlay", "./volume").replace("/proc/", "./proc/").replace("/tmp/", "./tmp/")
+        self.write("proc/mounts", "/dev/mmcblk0p11 ./volume ext4 rw,noatime 0 0\n"
+                   "overlayfs / overlay rw,noatime,lowerdir=/,upperdir=./volume/upper,workdir=./volume/work 0 0")
+        service += """
+board_name() { echo zyxel,nbg7815; }
+blkid() { echo 11111111-2222-3333-4444-555555555555; }
+logger() { :; }
+ubus() { [ "$status" = normal ]; }
+status=$1
+boot
+"""
+        return subprocess.run(["sh", "-c", service, "test", scenario], cwd=self.root).returncode
+
     def test_upgrade(self) -> None:
         """Keep OEM data and old files isolated while restoring the new system's settings."""
         self.managed_p11()
@@ -162,14 +178,26 @@ sync() { :; }
         self.write("volume/upper/old-package", "legacy")
         self.write("proc/mounts", "/dev/mmcblk0p11 /overlay ext4 rw,noatime 0 0")
         self.assertNotEqual(self.migrate().returncode, 0)
-        self.assertEqual(len(list(self.volume.glob(".g5-previous.*"))), 1)
+        self.assertTrue((self.volume / ".g5-retired/ready").is_file())
+        self.assertEqual(self.finalize(), 0)
+        self.assertFalse((self.volume / ".g5-retired").exists())
         self.write("proc/mounts", "/dev/loop0 /overlay f2fs rw,noatime 0 0")
         self.write("overlay/upper/settings", "restored")
         result = self.migrate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.volume / "upper/settings").read_text(), "restored\n")
         self.assertFalse((self.volume / "upper/old-package").exists())
-        self.assertEqual(len(list(self.volume.glob(".g5-previous.*/upper/old-package"))), 1)
+        old = self.volume / ".g5-retired/upper/old-package"
+        self.assertTrue(old.exists())
+        self.assertNotEqual(self.finalize("failed"), 0)
+        self.assertTrue(old.exists())
+        self.write("volume/g5-data/user-file", "preserve")
+        self.write("volume/.g5-previous.legacy/upper/data", "preserve")
+        self.assertEqual(self.finalize(), 0)
+        self.assertFalse(old.exists())
+        self.assertTrue((self.volume / "g5-data/user-file").is_file())
+        self.assertTrue((self.volume / ".g5-previous.legacy/upper/data").is_file())
+        self.assertTrue((self.volume / "upper/settings").is_file())
         self.assertEqual((self.volume / "oem").read_text(), "keep")
 
     def test_refusals(self) -> None:
@@ -245,5 +273,20 @@ boot 0
         self.assertNotIn("resize", commands)
         self.assertIn("mmcblk0p10", commands)
         self.assertIn("commit fstab", commands)
-        self.assertEqual(len(list(self.volume.glob(".g5-previous.*/upper/old"))), 1)
+        self.assertTrue((self.volume / ".g5-retired/upper/old").is_file())
         self.assertEqual((self.volume / "upper/settings").read_text(), "initial\n")
+
+    def test_cleanup_guards(self) -> None:
+        """Refuse nested mounts, a mismatched UUID, failsafe and a pending migration."""
+        self.managed_p11()
+        self.assertEqual(self.migrate().returncode, 0)
+        self.assertNotEqual(self.migrate().returncode, 0)
+        self.write("proc/self/mountinfo", "7 1 8:0 / ./volume/.g5-retired/upper/data rw")
+        self.assertNotEqual(self.finalize(), 0)
+        self.write("proc/self/mountinfo", "1 2 7:0 /")
+        self.write("tmp/.failsafe", "")
+        self.assertNotEqual(self.finalize(), 0)
+        (self.root / "tmp/.failsafe").unlink()
+        self.write("volume/.g5-retired/ready", "wrong")
+        self.assertNotEqual(self.finalize(), 0)
+        self.assertTrue((self.volume / ".g5-retired/upper").is_dir())
