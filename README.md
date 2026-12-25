@@ -12,7 +12,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-All three options default to true. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+Boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
@@ -21,3 +21,16 @@ All three options default to true. Use e.g. `LED=false` on both commands to omit
 | THERMAL | Second I²C bus and TMP103 | [sensor](https://github.com/openwrt/openwrt/commit/f29dfe25b), [SPI fix](https://github.com/openwrt/openwrt/commit/04860d8c2) |
 
 Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No storage migration or automatic wireless activation. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
+
+
+## Wireless and Bluetooth
+
+* `WIFI=160` installs an early boot service for the single 5 GHz radio layout. It uses the official 25.12.7 board file and checks the input and output SHA256 before replacing the overlay file. It leaves unknown files and saved configurations mentioning `wifi+2` alone. It does not change ART, force a channel width, enable an AP or change the country. Verify the PHY capabilities with `iw phy` after reboot. HE160 additionally requires a permitted channel, a compatible client and AP settings.
+* `WIFI=80` and `WIFI=stock` both keep the original two 5 GHz radios on 25.12.7. The switch is a build option. Changing builds with saved wireless settings may require reconfiguring the radios.
+* `BLUETOOTH=true` includes the CSR8811 UART service and BlueZ tools. No bluetoothd auto-power policy is installed. The service reads missing PSKEY files from the other firmware slot if it still contains Zyxel firmware. It does not write to that partition. Without those files expect 4.1 instead of 4.2 and no Zyxel coexistence tuning. Inspect with `hciconfig -a` and `logread -e nbg7815-bluetooth`. Install bluez-daemon separately if needed.
+
+Sources by André Valentin and Semih Baskan in ddimension/openwrt
+[radio layout](https://github.com/ddimension/openwrt/commit/b75b50b),
+[BCSP loader](https://github.com/ddimension/openwrt/commit/1513f99),
+[stock PSKEY extraction](https://github.com/ddimension/openwrt/commit/ed2428c).
+No stock PSKEYs or alternate board binaries are bundled in this repository.

@@ -2,7 +2,7 @@ name: NBG7815 source build
 on:
   push:
     branches: [develop]
-    paths: ['.github/workflows/build.yml', 'Makefile', 'patches/**', 'scripts/**', 'tests/**']
+    paths: ['.github/workflows/build.yml', 'Makefile', 'patches/**', 'modules/**', 'scripts/**', 'tests/**']
   workflow_dispatch:
     inputs:
       version:
@@ -22,6 +22,15 @@ on:
         description: Second TMP103 sensor
         type: boolean
         default: true
+      bluetooth:
+        description: CSR8811 Bluetooth support (powered off)
+        type: boolean
+        default: true
+      wifi:
+        description: 5 GHz layout (80 and stock coincide on 25.12.7)
+        type: choice
+        options: ['160', '80', 'stock']
+        default: '160'
 permissions:
   contents: read
 jobs:
@@ -43,6 +52,8 @@ jobs:
           LED: ${{ github.event_name == 'push' || inputs.led }}
           FAN: ${{ github.event_name == 'push' || inputs.fan }}
           THERMAL: ${{ github.event_name == 'push' || inputs.thermal }}
+          BLUETOOTH: ${{ github.event_name == 'push' || inputs.bluetooth }}
+          WIFI: ${{ inputs.wifi || '160' }}
         run: make build
       - uses: actions/upload-artifact@v4
         with:

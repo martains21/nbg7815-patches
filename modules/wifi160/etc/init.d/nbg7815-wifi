@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+# Prepare the overlay before S10boot loads ath11k.
+START=09
+
+boot() {
+	[ "$(board_name)" = "zyxel,nbg7815" ] || return 0
+	[ "$FAILSAFE" != "true" ] || return 0
+	/usr/bin/nbg7815-wifi-layout
+}

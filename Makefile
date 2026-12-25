@@ -8,10 +8,13 @@ OPENWRT_DIR ?= openwrt
 LED ?= true
 FAN ?= true
 THERMAL ?= true
+BLUETOOTH ?= true
+WIFI ?= 160
 
 .PHONY: baseline build check apply compile
 check apply:
-	python3 scripts/modules.py $@ "$(OPENWRT_DIR)" --led "$(LED)" --fan "$(FAN)" --thermal "$(THERMAL)"
+	python3 scripts/modules.py $@ "$(OPENWRT_DIR)" --led "$(LED)" --fan "$(FAN)" --thermal "$(THERMAL)" \
+		--bluetooth "$(BLUETOOTH)" --wifi "$(WIFI)"
 
 baseline build:
 	python3 scripts/checkout.py
@@ -31,6 +34,7 @@ compile:
 		CONFIG_TARGET_qualcommax_ipq807x_DEVICE_$(DEVICE)=y CONFIG_PACKAGE_luci=y > openwrt/.config
 	$(MAKE) -C openwrt defconfig
 	grep -Fx CONFIG_TARGET_qualcommax_ipq807x_DEVICE_$(DEVICE)=y openwrt/.config
+	python3 scripts/check_config.py
 	$(MAKE) -C openwrt -j8 download
 	$(MAKE) -C openwrt -j$(JOBS) || $(MAKE) -C openwrt -j1 V=s
 	cd $(TARGET) && test -s *$(DEVICE)-squashfs-sysupgrade.bin && test -s *$(DEVICE)-squashfs-factory.bin && test -s *$(DEVICE)-initramfs-uImage.itb

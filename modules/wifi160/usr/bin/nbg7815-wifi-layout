@@ -1,0 +1,45 @@
+#!/usr/bin/ucode
+// IPQ8074 radio layout from ddimension/openwrt b75b50b, adapted for 25.12.7.
+// Only replace the known NBG7815 BDF in the writable overlay.
+import { readfile, writefile, rename, unlink } from 'fs';
+import { sha256 } from 'digest';
+
+const board = '/lib/firmware/ath11k/IPQ8074/hw2.0/board-2.bin';
+const stock = '9171f9a0a58c32c63530c0bb9fbfe841ff04abec5a91f1054b5255d0067562d9';
+const wide = '761595c62da165b11d6b62e9f8034d6443b600116fa2b8b232fad56d0aeddf2c';
+
+// Build the two-radio version of the exact stock file, preserving all other bytes.
+function layout160(data) {
+	// Absolute file offsets, including the 104-byte ath11k container header.
+	// Replace the BDF checksum, set the topology flag and clear radio 3.
+	let out = substr(data, 0, 114) + '\xeb\x6d' + substr(data, 116, 52) + '\x34';
+	let pos = 169;
+	for (let block in [
+		[660,2], [44162,36], [44304,2], [46190,2], [92264,8], [92276,8],
+		[92286,2], [92292,4], [92312,2], [92326,2], [92332,4], [92346,2],
+		[92352,4], [92364,8], [92376,8], [92392,4], [92412,4], [92432,4],
+		[92452,4], [112948,128], [113090,300]
+	]) {
+		out += substr(data, pos, block[0] - pos);
+		for (let i = 0; i < block[1]; i++) out += '\x00';
+		pos = block[0] + block[1];
+	}
+	return out + substr(data, pos);
+}
+
+let original = readfile(board);
+if (!original) die('NBG7815: missing board file\n');
+if (sha256(original) == wide) exit(0);
+if (sha256(original) != stock || readfile('/rom' + board) != original)
+	die('NBG7815: unknown board file, leaving Wi-Fi unchanged\n');
+if (index(readfile('/etc/config/wireless') || '', 'wifi+2') >= 0) {
+	warn('NBG7815: saved third radio, retaining 2x80 MHz\n');
+	exit(0);
+}
+
+let temp = board + '.nbg7815-new';
+if (writefile(temp, layout160(original)) != length(original) ||
+    sha256(readfile(temp)) != wide || !rename(temp, board)) {
+	unlink(temp);
+	die('NBG7815: failed to install 160 MHz board layout\n');
+}
