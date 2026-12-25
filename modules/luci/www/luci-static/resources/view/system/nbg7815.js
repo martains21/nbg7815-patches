@@ -11,6 +11,15 @@ return view.extend({
 	render() {
 		const map = new form.Map('nbg7815', _('Armor G5 hardware'));
 
+		if ('@CPU_CONTROL@' === 'yes' && uci.get('nbg7815', 'cpu')) {
+			const cpu = map.section(form.NamedSection, 'cpu', 'cpufreq', _('CPU frequency'));
+			const governor = cpu.option(form.ListValue, 'governor', _('Governor'),
+				_('Performance can increase heat and power use. Kernel frequency and thermal limits remain active.'));
+			governor.value('schedutil', _('Dynamic (schedutil)'));
+			governor.value('performance', _('Performance'));
+			governor.rmempty = false;
+		}
+
 		if (uci.get('nbg7815', 'fan')) {
 			const fan = map.section(form.NamedSection, 'fan', 'cooling', _('Cooling'));
 			const profile = fan.option(form.ListValue, 'profile', _('Fan profile'),

@@ -27,7 +27,7 @@ class ModulesTest(unittest.TestCase):
 
     def test_combinations(self) -> None:
         """Every selection must work without changing unrelated devices."""
-        modules_available = (*SWITCHES, "wifi160")
+        modules_available = (*SWITCHES, "wifi160", "cpufreq", "steering")
         for size in range(len(modules_available) + 1):
             for modules in combinations(modules_available, size):
                 with self.subTest(modules=modules):
@@ -50,12 +50,16 @@ class ModulesTest(unittest.TestCase):
                     self.assertEqual("ucode-mod-digest" in profile, "wifi160" in modules or "diagnostics" in modules)
                     base = root / BASE_FILES
                     controls = base / "etc/config/nbg7815"
-                    hardware = "fan" in modules or "led" in modules
+                    self.assertEqual((base / "lib/nbg7815-cpu.sh").exists(), "cpufreq" in modules)
+                    steering = base / "etc/uci-defaults/98_nbg7815_steering"
+                    self.assertEqual(steering.exists(), "steering" in modules)
+                    hardware = any(name in modules for name in ("fan", "led", "cpufreq"))
                     self.assertEqual(controls.exists(), hardware)
                     if hardware:
                         config = controls.read_text()
                         self.assertEqual("config rgb" in config, "led" in modules)
                         self.assertEqual("profile 'balanced'" in config, "fan" in modules)
+                        self.assertEqual("config cpufreq" in config, "cpufreq" in modules)
                         self.assertTrue((base / "etc/init.d/nbg7815").stat().st_mode & 0o111)
                     ui = hardware and "luci" in modules
                     menu = base / "usr/share/luci/menu.d/nbg7815.json"
@@ -63,7 +67,9 @@ class ModulesTest(unittest.TestCase):
                     if ui:
                         page = json.loads(menu.read_text())["admin/system/nbg7815"]
                         view = page["action"]["path"] + ".js"
-                        self.assertTrue((base / "www/luci-static/resources/view" / view).is_file())
+                        source = (base / "www/luci-static/resources/view" / view).read_text()
+                        self.assertNotIn("@CPU_CONTROL@", source)
+                        self.assertEqual("'yes' === 'yes'" in source, "cpufreq" in modules)
                         acl = json.loads((base / "usr/share/rpcd/acl.d/nbg7815.json").read_text())
                         self.assertEqual(acl["nbg7815"]["write"], {"uci": ["nbg7815"]})
                     diag = root / BASE_FILES / "usr/bin/nbg7815-diag"

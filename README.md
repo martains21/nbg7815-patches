@@ -12,7 +12,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-Hardware and diagnostic options default to true. OPEN_WIFI defaults to false. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+CPUFREQ, STEERING and OPEN_WIFI default to false. Other boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
@@ -76,6 +76,32 @@ uci commit nbg7815
 ```
 
 Check the last requested state with `nbg7815-diag`. A successful command does not confirm visible light.
+
+## Optional performance controls
+
+Both switches are independent. For a build with both enabled:
+
+```sh
+make build VERSION=25.12.7 CPUFREQ=true STEERING=true
+```
+
+* `CPUFREQ=true` adds governor selection in **System → Armor G5 hardware** if LuCI controls are included. The 25.12.7 qualcommax kernel already defaults to dynamic `schedutil`. Select `performance` to request higher clocks under kernel limits. This can increase power use and temperature. No operating points, thermal limits or voltages are changed. To switch back over SSH:
+
+  ```sh
+  uci set nbg7815.cpu.governor='schedutil'
+  uci commit nbg7815
+  /etc/init.d/nbg7815 reload
+  ```
+
+* `STEERING=true` sets the standard OpenWrt packet steering mode to 2 on a clean installation with no explicit choice. OpenWrt can use all CPUs for eligible receive queues. Multi-queue devices may retain per-queue assignments. The existing smp_affinity service, firewall offloading and SQM settings are unchanged. Existing network configuration restored by sysupgrade is preserved. To return to the upstream default after using this option:
+
+  ```sh
+  uci -q delete 'network.@globals[0].packet_steering'
+  uci commit network
+  /etc/init.d/packet_steering reload
+  ```
+
+Use `nbg7815-diag` to inspect actual CPU policies, frequencies in kHz and RPS masks. Compare throughput, latency, temperatures and CPU utilization on the same setup before retaining a setting. No performance gain has been measured on the device yet.
 
 ## Initial wireless setup
 

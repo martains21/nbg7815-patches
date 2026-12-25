@@ -39,6 +39,10 @@ start_service() {
 	local result=0
 	[ "$(board_name)" = zyxel,nbg7815 ] || return 0
 	config_load nbg7815 || return 1
+	if [ -f /lib/nbg7815-cpu.sh ] && [ "$(config_get cpu TYPE)" = cpufreq ]; then
+		. /lib/nbg7815-cpu.sh
+		apply_cpu_policy || result=1
+	fi
 	if [ "$(config_get fan TYPE)" = cooling ]; then
 		if apply_cooling; then
 			rm -f /tmp/nbg7815-fan-error

@@ -1,0 +1,4 @@
+# A previous build may have preserved nbg7815 without a CPU section.
+[ "$(board_name)" = zyxel,nbg7815 ] || exit 0
+uci -q get nbg7815.cpu >/dev/null && exit 0
+uci set nbg7815.cpu=cpufreq && uci set nbg7815.cpu.governor=schedutil

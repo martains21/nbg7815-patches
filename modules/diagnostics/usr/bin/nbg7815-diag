@@ -1,6 +1,6 @@
 #!/usr/bin/ucode
 // Read-only hardware inventory. No MAC addresses, SSIDs, keys or serial numbers.
-import { readfile, glob } from 'fs';
+import { readfile, glob, basename } from 'fs';
 import { sha256 } from 'digest';
 
 // Return trimmed sysfs text, or null for a missing or unreadable attribute.
@@ -20,6 +20,12 @@ if (attr('/tmp/sysinfo/board_name') != 'zyxel,nbg7815') {
 }
 
 printf('Zyxel Armor G5 (NBG7815) – kernel %s\n', attr('/proc/sys/kernel/osrelease'));
+for (let policy in glob('/sys/devices/system/cpu/cpufreq/policy*') || []) {
+	printf('CPU %s: %s, current %s kHz, limits %s–%s kHz\n',
+		basename(policy), attr(policy + '/scaling_governor') || '?',
+		attr(policy + '/scaling_cur_freq') || '?', attr(policy + '/scaling_min_freq') || '?',
+		attr(policy + '/scaling_max_freq') || '?');
+}
 printf('RGB groups with intensity controls: %d / 9\n', count('/sys/class/leds/nbg7815:led*/multi_intensity'));
 let panel = attr('/tmp/nbg7815-panel');
 if (panel) printf('Last RGB command (event/color/percent/half-period ms): %s\n', panel);
@@ -57,6 +63,10 @@ for (let file in ['csr8x11-a12-bt4.2-patch.psr', 'csr8x11-coex.psr'])
 for (let port in ['wan', '10g', 'lan1', 'lan2', 'lan3', 'lan4']) {
 	let base = '/sys/class/net/' + port;
 	let state = attr(base + '/operstate');
+	for (let queue in glob(base + '/queues/rx-*') || []) {
+		let mask = attr(queue + '/rps_cpus');
+		if (mask != null) printf('%s %s RPS mask: %s\n', port, basename(queue), mask);
+	}
 	let speed = state == 'up' ? attr(base + '/speed') : null;
 	printf('%s: %s%s\n', port, state || 'unavailable', int(speed) > 0 ? ' ' + speed + ' Mbit/s' : '');
 }

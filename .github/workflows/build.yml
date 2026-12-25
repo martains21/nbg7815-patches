@@ -35,6 +35,14 @@ on:
         description: CSR8811 Bluetooth support (powered off)
         type: boolean
         default: true
+      cpufreq:
+        description: CPU governor controls (schedutil or performance)
+        type: boolean
+        default: false
+      steering:
+        description: Network optimization (all-CPU packet steering on clean installs)
+        type: boolean
+        default: false
       diagnostics:
         description: Read-only NBG7815 hardware diagnostics
         type: boolean
@@ -77,6 +85,8 @@ jobs:
           LUCI_CONTROLS: ${{ github.event_name == 'push' || inputs.luci_controls }}
           THERMAL: ${{ github.event_name == 'push' || inputs.thermal }}
           BLUETOOTH: ${{ github.event_name == 'push' || inputs.bluetooth }}
+          CPUFREQ: ${{ github.event_name == 'workflow_dispatch' && inputs.cpufreq }}
+          STEERING: ${{ github.event_name == 'workflow_dispatch' && inputs.steering }}
           DIAGNOSTICS: ${{ github.event_name == 'push' || inputs.diagnostics }}
           COUNTRY: ${{ inputs.country || 'PA' }}
           OPEN_WIFI: ${{ github.event_name == 'workflow_dispatch' && inputs.open_wifi }}

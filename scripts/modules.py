@@ -10,6 +10,7 @@ PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
 SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
+OPT_IN = ("cpufreq", "steering", "open_wifi")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 
@@ -25,7 +26,7 @@ def package_patch(root: Path, packages: list[str]) -> str:
                                 "a/" + PROFILE, "b/" + PROFILE))
 
 
-def module_files(name: str, *, country: str = "PA", controls: str = "") -> str:
+def module_files(name: str, *, country: str = "PA", controls: str = "", cpu: bool = False) -> str:
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
     parts = []
@@ -36,6 +37,8 @@ def module_files(name: str, *, country: str = "PA", controls: str = "") -> str:
         mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
         content = path.read_text()
+        if name == "luci" and path.suffix == ".js":
+            content = content.replace("@CPU_CONTROL@", "yes" if cpu else "no")
         if name == "region":
             content = content.replace("@COUNTRY@", country)
         if name == "controls" and path.name == "nbg7815" and path.parent.name == "config":
@@ -57,11 +60,13 @@ def control_files(modules: list[str], profile: str) -> str:
         sections.append(fan.replace("@PROFILE@", profile))
     if "led" in modules:
         sections.append(bar.strip())
+    if "cpufreq" in modules:
+        sections.append("config cpufreq 'cpu'\n\toption governor 'schedutil'")
     if not sections:
         return ""
     patch = module_files("controls", controls="\n\n".join(sections) + "\n")
     if "luci" in modules:
-        patch += module_files("luci")
+        patch += module_files("luci", cpu="cpufreq" in modules)
     return patch
 
 
@@ -117,18 +122,22 @@ if __name__ == "__main__":
     for name in SWITCHES:
         parser.add_argument(f"--{name}", choices=["true", "false"], default="true")
     parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
-    parser.add_argument("--open-wifi", choices=["true", "false"], default=os.getenv("OPEN_WIFI", "false"))
+    for name in OPT_IN:
+        parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
+                            default=os.getenv(name.upper(), "false"))
     parser.add_argument("--country", default=os.getenv("COUNTRY", "PA"))
     parser.add_argument("--fan-profile", choices=PROFILES, default=os.getenv("FAN_PROFILE", "balanced"))
     options = parser.parse_args()
-    if options.open_wifi not in ("true", "false"):
-        parser.error("OPEN_WIFI must be true or false")
-    selected = [name for name in SWITCHES if getattr(options, name) == "true"]
+    selected = []
+    for name in (*SWITCHES, *OPT_IN):
+        value = getattr(options, name)
+        if value not in ("true", "false"):
+            parser.error(f"{name.upper()} must be true or false")
+        if value == "true":
+            selected.append(name)
     if options.wifi == "160":
         selected.append("wifi160")
     selected.append("region")
-    if options.open_wifi == "true":
-        selected.append("open_wifi")
     try:
         apply_modules(options.root, selected, options.action == "check", options.country.upper(), options.fan_profile)
     except ValueError as error:
