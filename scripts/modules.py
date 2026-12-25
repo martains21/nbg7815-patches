@@ -10,7 +10,7 @@ PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
 SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
-OPT_IN = ("cpufreq", "steering", "open_wifi")
+OPT_IN = ("cpufreq", "steering", "open_wifi", "extended_storage", "pwm")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 
@@ -21,6 +21,12 @@ def package_patch(root: Path, packages: list[str]) -> str:
     marker = "\nendef\nTARGET_DEVICES += zyxel_nbg7815\n"
     if original.count(marker) != 1:
         raise ValueError(f"{PROFILE}: expected one NBG7815 profile")
+    profile = original.split(marker)[0].rsplit("define Device/", 1)[-1]
+    if not profile.startswith("zyxel_nbg7815\n"):
+        raise ValueError(f"{PROFILE}: unexpected NBG7815 profile")
+    packages = [name for name in packages if name not in profile.split()]
+    if not packages:
+        return ""
     updated = original.replace(marker, "\n\tDEVICE_PACKAGES += " + " ".join(packages) + marker)
     return "".join(unified_diff(original.splitlines(True), updated.splitlines(True),
                                 "a/" + PROFILE, "b/" + PROFILE))
@@ -78,6 +84,8 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
     if not modules:
         print("No optional modules selected")
         return
+    if "pwm" in modules and "fan" not in modules:
+        raise ValueError("PWM=true requires FAN=true")
     parts = []
     controls = control_files(modules, profile)
     if controls:
@@ -86,18 +94,28 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
         if name == "luci":
             continue
         if name in ("led", "fan", "thermal", "open_wifi"):
-            parts.append((PATCHES / f"{name}.patch").read_text())
-        if name not in ("fan", "thermal"):
+            patch = "pwm" if name == "fan" and "pwm" in modules else name
+            parts.append((PATCHES / f"{patch}.patch").read_text())
+        if name == "extended_storage":
+            name = "storage"
+        if name not in ("fan", "thermal", "pwm"):
             parts.append(module_files(name, country=country))
     packages = required_packages(modules)
     if packages:
         parts.append(package_patch(root, packages))
-    if not parts:
-        return
+    pending = [part for part in parts if part]
     args = ["git", "apply"]
-    if check:
-        args.append("--check")
-    subprocess.run(args, cwd=root, input="\n".join(parts), text=True, check=True)
+    if pending and subprocess.run(args + ["--check"], cwd=root, input="\n".join(pending),
+                                  text=True, capture_output=True).returncode:
+        # Only skip complete patches whose reverse matches this source tree.
+        pending = [part for part in pending if subprocess.run(
+            args + ["--check", "--reverse"], cwd=root, input=part,
+            text=True, capture_output=True).returncode]
+        print(f"Already present: {len(parts) - len(pending)} patch groups")
+    if pending:
+        if check:
+            args.append("--check")
+        subprocess.run(args, cwd=root, input="\n".join(pending), text=True, check=True)
     print("Checked" if check else "Applied", *modules)
 
 
@@ -106,7 +124,11 @@ def required_packages(modules: list[str]) -> list[str]:
     packages = []
     if "led" in modules:
         packages.append("kmod-leds-lp5569")
-    if "fan" in modules:
+    if "extended_storage" in modules:
+        packages.extend(["kmod-fs-ext4", "block-mount", "blkid", "lsblk", "losetup", "rsync"])
+    if "pwm" in modules:
+        packages.extend(["kmod-gpio-pwm", "kmod-hwmon-pwmfan"])
+    elif "fan" in modules:
         packages.append("kmod-hwmon-gpiofan")
     if "bluetooth" in modules:
         packages.extend(["bluez-utils", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
@@ -140,5 +162,12 @@ if __name__ == "__main__":
     selected.append("region")
     try:
         apply_modules(options.root, selected, options.action == "check", options.country.upper(), options.fan_profile)
+        if options.action == "apply" and os.getenv("G5_REPORT"):
+            report = Path(os.environ["G5_REPORT"])
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(f"Modules checked and applied or present: {' '.join(selected)}\n"
+                              f"Country: {options.country.upper()}\nWiFi: {options.wifi}\n"
+                              f"Fan profile: {options.fan_profile}\n"
+                              f"Dependencies: {' '.join(required_packages(selected))}\n")
     except ValueError as error:
         parser.error(str(error))

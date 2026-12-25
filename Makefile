@@ -28,12 +28,14 @@ baseline-prepare:
 
 build-prepare:
 	python3 -m unittest discover -s tests
+	$(MAKE) check OPENWRT_DIR=openwrt
 	$(MAKE) apply OPENWRT_DIR=openwrt
 
 compile:
 	cd openwrt && ./scripts/feeds update -a && ./scripts/feeds install -a
 	printf '%s\n' CONFIG_TARGET_qualcommax=y CONFIG_TARGET_qualcommax_ipq807x=y \
 		CONFIG_TARGET_qualcommax_ipq807x_DEVICE_$(DEVICE)=y CONFIG_PACKAGE_luci=y > openwrt/.config
+	python3 scripts/configure.py
 	$(MAKE) -C openwrt defconfig
 	grep -Fx CONFIG_TARGET_qualcommax_ipq807x_DEVICE_$(DEVICE)=y openwrt/.config
 	python3 scripts/check_config.py

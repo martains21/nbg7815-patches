@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from modules import PROFILE
+from configure import settings
 
 
 def check_config(root: Path) -> None:
@@ -16,6 +17,7 @@ def check_config(root: Path) -> None:
         raise SystemExit("NBG7815 has no device packages")
     config = set((root / ".config").read_text().splitlines())
     missing = [name for name in packages if f"CONFIG_PACKAGE_{name}=y" not in config]
+    missing.extend(option for option in settings() if option not in config)
     if missing:
         raise SystemExit("Missing device packages: " + ", ".join(missing))
     print("Device packages:", *packages)

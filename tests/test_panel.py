@@ -129,3 +129,13 @@ update_state; report
 echo invalid > thermal/thermal_zone0/temp
 update_state; report
 """), ["normal/blue/25/0", "error/red/25/0"])
+
+    def test_hot_board_sensor(self) -> None:
+        """A hot board sensor keeps the alert active even with a cool CPU."""
+        self.assertEqual(self.run_panel("""
+mkdir -p hwmon/hwmon0
+for temperature in 91000 87000 85000; do
+    echo "$temperature" > hwmon/hwmon0/temp1_input
+    update_state; report
+done
+"""), ["hot/orange/25/250", "hot/orange/25/250", "normal/blue/25/0"])

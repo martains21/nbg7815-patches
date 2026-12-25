@@ -20,7 +20,7 @@ apply_cooling() {
 		[ "$(cat "$zone/type")" = cluster-thermal ] || continue
 		for link in "$zone"/cdev[0-9]*; do
 			[ -r "$link/type" ] || continue
-			[ "$(cat "$link/type")" = gpio-fan ] || continue
+			case "$(cat "$link/type")" in gpio-fan|pwm-fan) ;; *) continue ;; esac
 			read -r id < "${link}_trip_point" || continue
 			case "$id" in ''|*[!0-9]*) continue ;; esac
 			trip="$zone/trip_point_$id"

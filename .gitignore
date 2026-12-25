@@ -1,2 +1,7 @@
 /openwrt/
 __pycache__/
+/settings-g5/
+/emmc-g5/
+/spi-g5/
+/personal/
+/dist/

@@ -1,0 +1,85 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Opt-in only. Never partition, format or erase an existing filesystem.
+set -eu
+
+fail() {
+	echo "$*" >&2
+	exit 1
+}
+
+check_target() {
+	[ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || fail "Wrong board"
+	[ "$(cat /sys/block/mmcblk0/device/type)" = MMC ] || fail "Expected internal eMMC"
+	[ -b "$dev" ] || fail "Expected an eMMC partition"
+	[ "$(blkid -p -s TYPE -o value "$dev")" = ext4 ] || fail "Expected ext4"
+	[ "$(blkid -p -s LABEL -o value "$dev")" = G5-OVERLAY ] || fail "Expected G5-OVERLAY label"
+	[ "$(blkid -p -s UUID -o value "$dev")" = "$uuid" ] || fail "UUID mismatch"
+	[ "$(blkid -t "UUID=$uuid" -o device)" = "$dev" ] || fail "UUID must identify only this partition"
+	read -r number < "/sys/class/block/${dev##*/}/dev"
+	while read -r mount_id parent device rest; do
+		[ "$device" != "$number" ] || fail "Destination is mounted"
+	done < /proc/self/mountinfo
+	for backing in /sys/block/loop*/loop/backing_file; do
+		[ -r "$backing" ] || continue
+		[ "$(cat "$backing")" != "$dev" ] || fail "Destination backs a loop device"
+	done
+	[ -d /overlay/upper ] || fail "Expected a persistent overlay"
+	grep -q ' /overlay ' /proc/mounts || fail "Missing overlay mount"
+	uci -q show fstab >/dev/null || fail "Missing fstab"
+	pending=$(uci changes fstab)
+	[ -z "$pending" ] || fail "Commit or revert pending fstab changes"
+	if uci -q get fstab.g5ext >/dev/null || uci -q show fstab | grep -Eq "[.]target='(/overlay|/)'$"; then
+		fail "An overlay or root mount is already configured"
+	fi
+}
+
+# Reject even hidden entries. A newly created ext4 volume may contain lost+found.
+check_empty() {
+	local file
+	for file in "$tmp"/* "$tmp"/.[!.]* "$tmp"/..?*; do
+		[ -e "$file" ] || [ -L "$file" ] || continue
+		[ "$file" = "$tmp/lost+found" ] && [ -d "$file" ] && [ ! -L "$file" ] ||
+			fail "Destination contains files"
+	done
+}
+
+cleanup() {
+	if [ "$mounted" = 1 ]; then umount "$tmp" || return 1; fi
+	rmdir "$tmp"
+}
+
+[ "$#" = 3 ] || fail "Usage: nbg7815-extroot check|enable /dev/mmcblk0p10|/dev/mmcblk0p11 UUID"
+case "$1" in check|enable) ;; *) fail "Expected check or enable" ;; esac
+dev=$2
+uuid=$3
+case "$dev" in /dev/mmcblk0p10|/dev/mmcblk0p11) ;; *) fail "Unsupported partition" ;; esac
+case "$uuid" in ''|*[!0-9a-fA-F-]*) fail "Invalid UUID" ;; esac
+[ "${#uuid}" = 36 ] || fail "Expected a 36-character UUID"
+check_target
+tmp=$(mktemp -d)
+mounted=0
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$tmp"
+mounted=1
+check_empty
+echo "Checked $dev ($uuid)"
+[ "$1" = enable ] || exit 0
+umount "$tmp"
+mounted=0
+mount -t ext4 -o nodev,nosuid,noexec "$dev" "$tmp"
+mounted=1
+check_empty
+mkdir "$tmp/work"
+rsync -aHAX --numeric-ids /overlay/upper/ "$tmp/upper/"
+sync
+umount "$tmp"
+mounted=0
+uci set fstab.g5ext=mount
+uci set "fstab.g5ext.uuid=$uuid"
+uci set fstab.g5ext.target=/overlay
+uci set fstab.g5ext.fstype=ext4
+uci set fstab.g5ext.enabled=1
+uci commit fstab
+echo "Prepared $dev. Reboot manually and verify the /overlay mount."

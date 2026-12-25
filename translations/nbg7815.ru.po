@@ -1,0 +1,143 @@
+msgid "Armor G5 hardware"
+msgstr "Оборудование Armor G5"
+
+msgid "CPU frequency"
+msgstr "Частота процессора"
+
+msgid "Governor"
+msgstr "Регулятор частоты"
+
+msgid "Performance can increase heat and power use. Kernel frequency and thermal limits remain active."
+msgstr "Режим производительности может увеличить нагрев и энергопотребление. Ограничения ядра по частоте и температуре сохраняются."
+
+msgid "Dynamic (schedutil)"
+msgstr "Динамический (schedutil)"
+
+msgid "Performance"
+msgstr "Производительность"
+
+msgid "Cooling"
+msgstr "Охлаждение"
+
+msgid "Fan profile"
+msgstr "Профиль вентилятора"
+
+msgid "The kernel switches the fan using the CPU cluster temperature. Values show on / off thresholds."
+msgstr "Ядро управляет вентилятором по температуре кластера процессора. Указаны пороги включения и выключения."
+
+msgid "Silent"
+msgstr "Тихий"
+
+msgid "Balanced"
+msgstr "Сбалансированный"
+
+msgid "Front panel"
+msgstr "Передняя панель"
+
+msgid "Mode"
+msgstr "Режим"
+
+msgid "Night schedule"
+msgstr "Ночное расписание"
+
+msgid "Status colors"
+msgstr "Цвета состояний"
+
+msgid "Automatic"
+msgstr "Автоматический"
+
+msgid "Static color"
+msgstr "Постоянный цвет"
+
+msgid "System LED rules"
+msgstr "Системные правила индикации"
+
+msgid "Blue"
+msgstr "Синий"
+
+msgid "Green"
+msgstr "Зелёный"
+
+msgid "Red"
+msgstr "Красный"
+
+msgid "Purple"
+msgstr "Фиолетовый"
+
+msgid "Cyan"
+msgstr "Голубой"
+
+msgid "White"
+msgstr "Белый"
+
+msgid "Orange"
+msgstr "Оранжевый"
+
+msgid "Day brightness (%)"
+msgstr "Дневная яркость (%)"
+
+msgid "Use 0 for off. Status overrides take precedence."
+msgstr "Ноль отключает подсветку. Настройки отдельных состояний имеют приоритет."
+
+msgid "Check Internet access"
+msgstr "Проверять доступ в интернет"
+
+msgid "Pings 1.1.1.1, then 9.9.9.9 and 2606:4700:4700::1111 on failure. Two missed rounds indicate offline. Disable if ICMP is blocked."
+msgstr "Проверяется 1.1.1.1, при сбое также 9.9.9.9 и 2606:4700:4700::1111. Два неудачных цикла означают потерю связи. Отключите проверку, если ICMP заблокирован."
+
+msgid "Enable night schedule"
+msgstr "Включить ночное расписание"
+
+msgid "Uses router local time. Equal start and end times disable the schedule."
+msgstr "Используется местное время роутера. Совпадающие начало и конец отключают расписание."
+
+msgid "Start"
+msgstr "Начало"
+
+msgid "End"
+msgstr "Конец"
+
+msgid "Night brightness (%)"
+msgstr "Ночная яркость (%)"
+
+msgid "Show errors and failsafe at day brightness"
+msgstr "Показывать ошибки и аварийный режим с дневной яркостью"
+
+msgid "Show overheating at day brightness"
+msgstr "Показывать перегрев с дневной яркостью"
+
+msgid "Show upgrades at day brightness"
+msgstr "Показывать обновление с дневной яркостью"
+
+msgid "Startup"
+msgstr "Загрузка"
+
+msgid "Online"
+msgstr "Есть подключение"
+
+msgid "Offline"
+msgstr "Нет подключения"
+
+msgid "Firmware upgrade"
+msgstr "Обновление прошивки"
+
+msgid "Hardware error"
+msgstr "Ошибка оборудования"
+
+msgid "Failsafe"
+msgstr "Аварийный режим"
+
+msgid "Overheating"
+msgstr "Перегрев"
+
+msgid "Brightness (%)"
+msgstr "Яркость (%)"
+
+msgid "Day brightness"
+msgstr "Дневная яркость"
+
+msgid "On / off duration"
+msgstr "Длительность свечения и паузы"
+
+msgid "Steady"
+msgstr "Без мигания"

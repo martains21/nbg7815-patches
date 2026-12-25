@@ -87,3 +87,17 @@ class ModulesTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             apply_modules(self.root, ["fan", "led"], False)
         self.assertEqual((self.root / DTS).read_bytes(), (Path("openwrt") / DTS).read_bytes())
+
+    def test_optional_modules(self) -> None:
+        """PWM and storage must apply cleanly twice without duplicating package lists."""
+        config = Path("target/linux/qualcommax/ipq807x/config-default")
+        (self.root / config).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path("openwrt") / config, self.root / config)
+        modules = ["extended_storage", "fan", "pwm", "led", "thermal"]
+        apply_modules(self.root, modules, False)
+        apply_modules(self.root, modules, False)
+        self.assertEqual((self.root / PROFILE).read_text().count("kmod-gpio-pwm"), 1)
+        self.assertTrue((self.root / BASE_FILES / "usr/sbin/nbg7815-extroot").is_file())
+        self.assertIn("cluster_full", (self.root / DTS).read_text())
+        with self.assertRaises(ValueError):
+            apply_modules(self.root, ["pwm"], True)

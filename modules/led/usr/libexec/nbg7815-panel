@@ -112,21 +112,27 @@ load_settings() {
 
 # Latch overheating at 90 C and clear it at 85 C to avoid rapid transitions.
 read_heat() {
-	local zone type temp
+	local zone type temp sensor highest=
 	for zone in /sys/class/thermal/thermal_zone*; do
 		[ -r "$zone/type" ] || continue
 		read -r type < "$zone/type" || continue
 		[ "$type" = cluster-thermal ] || continue
-		read -r temp < "$zone/temp" || return 1
-		case "$temp" in ''|*[!0-9]*) return 1 ;; esac
-		if [ "$temp" -ge 90000 ]; then
-			hot=1
-		elif [ "$temp" -le 85000 ]; then
-			hot=0
-		fi
-		return 0
+		read -r highest < "$zone/temp" || return 1
+		break
 	done
-	return 1
+	case "$highest" in ''|*[!0-9]*) return 1 ;; esac
+	for sensor in /sys/class/hwmon/hwmon*/temp*_input; do
+		[ -r "$sensor" ] || continue
+		read -r temp < "$sensor" || continue
+		case "$temp" in ''|*[!0-9]*) continue ;; esac
+		if [ "$temp" -gt "$highest" ]; then highest=$temp; fi
+	done
+	if [ "$highest" -ge 90000 ]; then
+		hot=1
+	elif [ "$highest" -le 85000 ]; then
+		hot=0
+	fi
+	return 0
 }
 
 reachable() {

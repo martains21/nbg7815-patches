@@ -1,6 +1,16 @@
 # nbg7815-patches
 Unofficial patches for OpenWrt unsupported Zyxel NBG7815 functions
 
+[Backup over SSH / Резервные копии настроек, eMMC и SPI](docs/backup.ru.md)
+
+[Русская инструкция по сборке](docs/build.ru.md) · [Extroot](docs/storage.ru.md) · [Build in GitHub Actions](https://github.com/martains21/nbg7815-patches/actions/workflows/build.yml)
+
+Use **Run workflow** with the default stable release or a numbered version. Scheduled builds check daily at 04:27 UTC. A successful scheduled build is cached by release and patch revision. A cache eviction can trigger a rebuild. A failed scheduled run opens a tracking issue if none is open. No release or installation is automatic. Verify the extracted files with `shasum -a 256 -c sha256sums`.
+
+`PWM=true` requires FAN. This experimental alternative uses Linux pwm-gpio on GPIO21 at 25 kHz and pwm-fan with kernel thermal states 0/204/255. Full duty starts at 80 °C with 5 °C hysteresis. GPIO reference from [shaggitza](https://github.com/shaggitza/nbg7815-nss-builds). Confirm reliable spin-up on hardware before use. The normal GPIO fan is the default.
+
+`EXTENDED_STORAGE=true` adds manual extroot support. `RUSSIAN=true` includes Russian LuCI translations. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
+
 ## Experimental backports for OpenWrt 25.12.7
 
 On Linux with OpenWrt build prerequisites, run `make build VERSION=25.12.7` in a fresh checkout. The build downloads OpenWrt into a new directory named `openwrt`. Use `make baseline` for the upstream target with LuCI. The default version is the latest stable release.
@@ -12,7 +22,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-CPUFREQ, STEERING and OPEN_WIFI default to false. Other boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+CPUFREQ, STEERING, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI default to false. Other boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
@@ -20,7 +30,7 @@ CPUFREQ, STEERING and OPEN_WIFI default to false. Other boolean options default 
 | FAN | GPIO fan and CPU thermal trip, experimental 65 °C on / 58 °C off | [cooling](https://github.com/openwrt/openwrt/commit/f29dfe25b) |
 | THERMAL | Second I²C bus and TMP103 | [sensor](https://github.com/openwrt/openwrt/commit/f29dfe25b), [SPI fix](https://github.com/openwrt/openwrt/commit/04860d8c2) |
 
-Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No storage migration. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
+Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No automatic storage migration. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
 
 
 ## Fan and RGB controls
@@ -33,7 +43,7 @@ The standard LuCI menu **System → Armor G5 hardware** uses UCI config `/etc/co
 | balanced | 65 / 58 °C | Default |
 | performance | 55 / 48 °C | Earlier fan start |
 
-Before the service starts, the kernel uses the Balanced trip. The service changes only the CPU cluster active trip linked to gpio-fan. A missing binding or unexpected hysteresis leaves kernel settings unchanged. Check the actual state with `nbg7815-diag` and inspect the system log for errors. The thresholds are experimental.
+Before the service starts, the kernel uses the Balanced trip. The service changes only the CPU cluster active trip linked to gpio-fan or pwm-fan. A missing binding or unexpected hysteresis leaves kernel settings unchanged. Check the actual state with `nbg7815-diag` and inspect the system log for errors. The thresholds are experimental.
 
 For example, to change settings over SSH without rebooting:
 
@@ -62,7 +72,7 @@ On a clean install automatic mode drives all nine groups at 25% brightness. In L
 
 Night mode uses the router's local clock. The default is off at 23:00 and back on at 07:00. Set the time zone and ensure clock synchronization. The interval includes the start and excludes the end. Equal start and end disable dimming. Errors, overheating and upgrades use day brightness at night unless you disable their exceptions. The early startup and failsafe hooks run before the writable configuration and clock are available. They use image defaults if the LP5569 driver can be loaded. Power-on and the bootloader are outside OpenWrt control.
 
-Automatic mode checks the CPU cluster every five seconds between probes. Overheating starts at 90 °C and clears at 85 °C. These are display thresholds only. A failed temperature read, failed cooling setup or the presence of /tmp/nbg7815-error indicates an error. Upgrade takes priority over heat, then error, then connectivity. During sysupgrade, the kernel LED timer continues after user services stop.
+Automatic mode checks the CPU cluster and available hwmon temperatures every five seconds between probes. Overheating starts at 90 °C and clears at 85 °C. These are display thresholds only. A failed temperature read, failed cooling setup or the presence of /tmp/nbg7815-error indicates an error. Upgrade takes priority over heat, then error, then connectivity. During sysupgrade, the kernel LED timer continues after user services stop.
 
 Internet detection sends one ICMP echo to 1.1.1.1 roughly every 15 seconds, falling back to 9.9.9.9 and 2606:4700:4700::1111 on failure. Two failed rounds indicate offline, one success restores normal. Disable **Check Internet access** if ICMP is filtered or outbound checks are unwanted. This tests reachability, not DNS or application availability.
 

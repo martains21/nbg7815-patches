@@ -31,7 +31,7 @@ let panel = attr('/tmp/nbg7815-panel');
 if (panel) printf('Last RGB command (event/color/percent/half-period ms): %s\n', panel);
 let fans = 0;
 for (let dev in glob('/sys/class/thermal/cooling_device*') || []) {
-	if (attr(dev + '/type') != 'gpio-fan') continue;
+	if (attr(dev + '/type') != 'gpio-fan' && attr(dev + '/type') != 'pwm-fan') continue;
 	fans++;
 	printf('Fan command: %s / %s (not measured RPM)\n', attr(dev + '/cur_state'), attr(dev + '/max_state'));
 }
