@@ -1,0 +1,134 @@
+"""Audit unpacked NBG7815 Actions artifacts without executing their contents."""
+
+import argparse
+import hashlib
+from pathlib import Path
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
+
+MIB = 1024 * 1024
+FIT = bytes.fromhex("d00dfeed")
+
+
+def verify_hashes(directory: Path) -> None:
+    """Require an exact, duplicate-free checksum list of the flat artifact."""
+    files = set(directory.iterdir())
+    sums = directory / "sha256sums"
+    if sums not in files or any(p.is_symlink() or not p.is_file() for p in files):
+        raise ValueError(f"{directory}: expected regular files and sha256sums")
+    files.remove(sums)
+    for line in sums.read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        file = directory / name
+        if file not in files or file.name != name:
+            raise ValueError(f"Unknown or duplicate file: {name}")
+        with file.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError(f"Invalid digest: {name}")
+        files.remove(file)
+    if files:
+        raise ValueError(f"Missing checksums: {files}")
+
+
+def check_size(kernel: int, root: int) -> None:
+    """Require a FIT that fits HLOS and room after SquashFS for a writable layer."""
+    if not 0 < kernel <= 6 * MIB:
+        raise ValueError(f"Kernel size {kernel} outside the 6 MiB slot")
+    if not 0 < root < 60 * MIB or root % 65536:
+        raise ValueError(f"Invalid root size {root} for the 60 MiB slot and 64 KiB alignment")
+
+
+def check_files(paths: set[str], modules: set[str], merge: bool) -> None:
+    """Match the selected modules and startup links to the actual SquashFS listing."""
+    def expect(path: str, enabled: bool) -> None:
+        """Reject missing features and unexpected opt-in features."""
+        if (path in paths) != enabled:
+            raise ValueError(f"{path}: expected present={enabled}")
+
+    def service(name: str, priority: str, enabled: bool) -> None:
+        """Require both the init script and its boot entry."""
+        expect(f"etc/init.d/{name}", enabled)
+        expect(f"etc/rc.d/S{priority}{name}", enabled)
+
+    controls = bool(modules.intersection(("led", "fan", "cpufreq")))
+    storage = "extended_storage" in modules
+    service("nbg7815", "98", controls)
+    service("nbg7815-storage", "12", storage)
+    service("nbg7815-wifi", "09", "wifi160" in modules)
+    service("nbg7815-bluetooth", "96", "bluetooth" in modules)
+    expect("etc/config/nbg7815", controls)
+    expect("usr/libexec/nbg7815-panel", "led" in modules)
+    expect("usr/bin/nbg7815-diag", "diagnostics" in modules)
+    expect("lib/preinit/81_nbg7815_wifi", "open_wifi" in modules)
+    expect("lib/nbg7815-cpu.sh", "cpufreq" in modules)
+    expect("etc/uci-defaults/98_nbg7815_steering", "steering" in modules)
+    expect("www/luci-static/resources/view/system/nbg7815.js", controls and "luci" in modules)
+    expect("usr/sbin/nbg7815-extroot", storage)
+    expect("etc/uci-defaults/99_nbg7815_storage", storage)
+    expect("lib/nbg7815-merge.sh", storage and merge)
+    if storage:
+        tools = ["rsync", "blkid", "block", "e2fsck"]
+        if merge:
+            tools.extend(["sfdisk", "resize2fs", "tune2fs"])
+        for tool in tools:
+            if not any(f"{prefix}/{tool}" in paths for prefix in ("bin", "sbin", "usr/bin", "usr/sbin")):
+                raise ValueError(f"Missing executable: {tool}")
+
+
+def verify(directory: Path, revision: str) -> None:
+    """Check board identity, sizes, variant and installed files. Never unpack tar paths."""
+    verify_hashes(directory)
+    report = (directory / "modules.txt").read_text().splitlines()
+    if revision and report[report.index(". revision") + 1] != revision:
+        raise ValueError("Artifact source revision does not match workflow")
+    modules = set(report[0].split(": ", 1)[1].split())
+    merge = "sfdisk" in next(line for line in report if line.startswith("Dependencies:")).split()
+    if "-standard-" in directory.name and "extended_storage" in modules:
+        raise ValueError("Storage enabled in standard artifact")
+    if "-auto-extroot-" in directory.name and "extended_storage" not in modules:
+        raise ValueError("Storage missing from auto-extroot artifact")
+    if "-wifi-off" in directory.name and "open_wifi" in modules:
+        raise ValueError("Open Wi-Fi enabled in Wi-Fi off artifact")
+    image, = directory.glob("*zyxel_nbg7815-squashfs-sysupgrade.bin")
+    initramfs, = directory.glob("*zyxel_nbg7815-initramfs-uImage.itb")
+    factory, = directory.glob("*zyxel_nbg7815-squashfs-factory.bin")
+    with initramfs.open("rb") as boot, factory.open("rb") as fs:
+        if boot.read(4) != FIT or fs.read(4) != b"hsqs":
+            raise ValueError("Invalid initramfs FIT or factory SquashFS")
+    with tarfile.open(image, "r:") as archive, TemporaryDirectory() as temp:
+        control, = [m for m in archive if m.name.endswith("/CONTROL") and m.isfile()]
+        prefix = control.name.removesuffix("/CONTROL")
+        if prefix not in ("sysupgrade-zyxel_nbg7815", "sysupgrade-zyxel,nbg7815"):
+            raise ValueError(f"Unexpected board: {prefix}")
+        kernel, = [m for m in archive if m.name == prefix + "/kernel" and m.isfile()]
+        root, = [m for m in archive if m.name == prefix + "/root" and m.isfile()]
+        check_size(kernel.size, root.size)
+        if archive.extractfile(kernel).read(4) != FIT:
+            raise ValueError("Missing kernel FIT")
+        squashfs = Path(temp) / "root"
+        squashfs.write_bytes(archive.extractfile(root).read())
+        listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
+        paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
+        check_files(paths, modules, merge)
+        print(f"{directory.name} OK | kernel {kernel.size} bytes | root {root.size} bytes | "
+              f"remaining {(60 * MIB - root.size) / MIB:.2f} MiB in rootfs slot")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--revision", default="")
+    parser.add_argument("--pair", action="store_true")
+    args = parser.parse_args()
+    directories = [p.parent for p in args.directory.rglob("sha256sums")]
+    if not directories:
+        raise SystemExit("No firmware artifacts found")
+    # Earlier single-image runs predate the storage matrix.
+    paired_build = any("-standard-" in p.name or "-auto-extroot-" in p.name for p in directories)
+    if args.pair and paired_build and (len(directories) != 2 or not all(
+        any(name in p.name for p in directories) for name in ("-standard-", "-auto-extroot-")
+    )):
+        raise SystemExit("Expected both standard and auto-extroot artifacts")
+    for directory in directories:
+        verify(directory, args.revision)

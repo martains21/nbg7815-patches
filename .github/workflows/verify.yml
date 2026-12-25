@@ -1,0 +1,45 @@
+name: Verify NBG7815 firmware
+on:
+  workflow_run:
+    workflows: ["NBG7815 source build"]
+    types: [completed]
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: Source build run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.event != 'schedule')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y squashfs-tools
+      - run: python3 -m unittest discover -s verification
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id || inputs.build_id }}
+          pattern: nbg7815-*
+          path: downloaded
+      - name: Check firmware without executing it
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          PAIR: ${{ github.event.workflow_run.event == 'push' }}
+        run: |
+          options=()
+          if [ "$PAIR" = true ]; then options+=(--pair); fi
+          python3 verification/images.py downloaded --revision "$REVISION" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

@@ -1,0 +1,69 @@
+"""Generate disposable firmware-shaped fixtures. Never run router code."""
+
+import hashlib
+from pathlib import Path
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
+import unittest
+
+from images import FIT, MIB, check_files, check_size, verify
+
+
+class ImageTest(unittest.TestCase):
+    def test_sizes(self) -> None:
+        """Reject overflow and unaligned images at the physical boundaries."""
+        check_size(6 * MIB, 59 * MIB)
+        for kernel, root in ((6 * MIB + 1, MIB), (MIB, 60 * MIB), (MIB, MIB + 1)):
+            with self.assertRaises(ValueError):
+                check_size(kernel, root)
+
+    def test_variant(self) -> None:
+        """Missing startup links and unexpected privileged hooks must fail."""
+        for paths, modules in (({"lib/nbg7815-merge.sh"}, set()),
+                               ({"etc/init.d/nbg7815-storage"}, {"extended_storage"}),
+                               ({"lib/preinit/81_nbg7815_wifi"}, set())):
+            with self.assertRaises(ValueError):
+                check_files(paths, modules, True)
+
+    def test_images(self) -> None:
+        """Validate actual SquashFS and tar handling on both variants and detect corruption."""
+        for storage in (True, False):
+            with self.subTest(storage=storage), TemporaryDirectory() as temp:
+                root = Path(temp)
+                variant = "auto-extroot" if storage else "standard"
+                directory = root / f"fixture-{variant}-wifi-off"
+                directory.mkdir()
+                source = root / "files"
+                source.mkdir()
+                if storage:
+                    for name in ("etc/init.d/nbg7815-storage", "lib/nbg7815-merge.sh",
+                                 "etc/uci-defaults/99_nbg7815_storage", "usr/sbin/nbg7815-extroot",
+                                 "usr/bin/rsync", "sbin/block", "usr/sbin/blkid", "usr/sbin/e2fsck",
+                                 "usr/sbin/sfdisk", "usr/sbin/tune2fs", "usr/sbin/resize2fs"):
+                        (source / name).parent.mkdir(parents=True, exist_ok=True)
+                        (source / name).touch()
+                    (source / "etc/rc.d").mkdir()
+                    (source / "etc/rc.d/S12nbg7815-storage").symlink_to("../init.d/nbg7815-storage")
+                image = root / "root"
+                subprocess.run(["mksquashfs", source, image, "-comp", "xz", "-noappend"],
+                               check=True, stdout=subprocess.DEVNULL)
+                with image.open("ab") as stream:
+                    stream.truncate(65536)
+                (root / "kernel").write_bytes(FIT)
+                (root / "CONTROL").write_text("BOARD=zyxel_nbg7815\n")
+                prefix = "example-zyxel_nbg7815-"
+                (directory / (prefix + "initramfs-uImage.itb")).write_bytes(FIT)
+                (directory / (prefix + "squashfs-factory.bin")).write_bytes(image.read_bytes())
+                with tarfile.open(directory / (prefix + "squashfs-sysupgrade.bin"), "w") as archive:
+                    for name in ("root", "kernel", "CONTROL"):
+                        archive.add(root / name, "sysupgrade-zyxel_nbg7815/" + name)
+                report = directory / "modules.txt"
+                report.write_text("Modules: region " + ("extended_storage" if storage else "") +
+                                  "\nDependencies: " + ("sfdisk" if storage else "") + "\n. revision\nabc\n")
+                sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in directory.iterdir()]
+                (directory / "sha256sums").write_text("".join(sums))
+                verify(directory, "abc")
+                report.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "Invalid digest"):
+                    verify(directory, "abc")
