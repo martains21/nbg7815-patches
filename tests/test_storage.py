@@ -136,6 +136,7 @@ blkid() {
 }
 uci() { echo "$*" >> commands; [ "$*" != "-q get fstab.g5ext" ]; }
 e2fsck() { [ "$scenario" != dirty ]; }
+resize2fs() { echo resize >> commands; }
 mount() { echo "$*" >> commands; }
 umount() { :; }
 mktemp() { if [ "$#" = 1 ]; then echo volume; else command mktemp "$@"; fi; }
@@ -146,15 +147,22 @@ sync() { :; }
         return subprocess.run(["sh", "-c", mock + source, "test", scenario],
                               cwd=self.root, capture_output=True, text=True)
 
+    def managed_p11(self) -> None:
+        """Simulate the previous auto-extroot layout, which must never be merged."""
+        self.write("volume/.g5-owner", "nbg7815-v1 11111111-2222-3333-4444-555555555555")
+        (self.volume / "upper").mkdir()
+        (self.volume / "work").mkdir()
+
     def test_upgrade(self) -> None:
         """Keep OEM data and old files isolated while restoring the new system's settings."""
+        self.managed_p11()
         result = self.migrate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("commit fstab", (self.root / "commands").read_text())
         self.write("volume/upper/old-package", "legacy")
         self.write("proc/mounts", "/dev/mmcblk0p11 /overlay ext4 rw,noatime 0 0")
         self.assertNotEqual(self.migrate().returncode, 0)
-        self.assertEqual(list(self.volume.glob(".g5-previous.*")), [])
+        self.assertEqual(len(list(self.volume.glob(".g5-previous.*"))), 1)
         self.write("proc/mounts", "/dev/loop0 /overlay f2fs rw,noatime 0 0")
         self.write("overlay/upper/settings", "restored")
         result = self.migrate()
@@ -166,6 +174,7 @@ sync() { :; }
 
     def test_refusals(self) -> None:
         """Reject conflicts and incomplete copies before changing any boot setting."""
+        self.managed_p11()
         for case in ("enabled", "dirty", "full"):
             with self.subTest(case=case):
                 self.assertNotEqual(self.migrate(case).returncode, 0)
@@ -203,8 +212,8 @@ boot 0
         result = subprocess.run(["sh", "-c", service], cwd=self.root, capture_output=True, text=True)
         self.assertEqual(result.stdout, "reboot\n", result.stderr)
 
-    def test_merged_overlay(self) -> None:
-        """Adopt legacy p10 once, retaining the old upper and disabling its duplicate mount."""
+    def merged_layout(self) -> None:
+        """Simulate the exact geometry of the existing merged router."""
         (self.root / "sys/block/mmcblk0/mmcblk0p11").rename(self.root / "unused")
         self.write("sys/block/mmcblk0/size", "7405568")
         self.write("sys/block/mmcblk0/mmcblk0p10/size", "7098301")
@@ -213,10 +222,27 @@ boot 0
         self.write("volume/upper/old", "keep")
         (self.volume / "work").mkdir()
         (self.volume / "etc").mkdir()
+
+    def test_resume(self) -> None:
+        """Only resize after reboot into the expected GPT and filesystem UUID."""
+        self.merged_layout()
+        (self.root / "tmp/nbg7815-storage-firstboot").unlink()
+        self.write("overlay/.g5-resize", "wrong")
+        self.assertNotEqual(self.migrate().returncode, 0)
+        self.write("overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
+        result = self.migrate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "overlay/.g5-resize").exists())
+        self.assertEqual((self.root / "commands").read_text().count("resize"), 1)
+
+    def test_merged_overlay(self) -> None:
+        """Adopt legacy p10 once, retaining the old upper and disabling its duplicate mount."""
+        self.merged_layout()
         result = self.migrate("legacy")
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = (self.root / "commands").read_text()
         self.assertEqual(commands.count("fstab.@mount[0].enabled=0"), 2)
+        self.assertNotIn("resize", commands)
         self.assertIn("mmcblk0p10", commands)
         self.assertIn("commit fstab", commands)
         self.assertEqual(len(list(self.volume.glob(".g5-previous.*/upper/old"))), 1)

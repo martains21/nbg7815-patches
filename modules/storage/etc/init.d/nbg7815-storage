@@ -3,12 +3,12 @@
 START=12
 
 boot() {
-	[ -f /tmp/nbg7815-storage-firstboot ] || return 0
+	[ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || return 0
 	[ ! -e /tmp/.failsafe ] || return 0
 	# Do not reboot until the one-shot UCI default has been removed.
 	[ ! -e /etc/uci-defaults/99_nbg7815_storage ] || return 0
 	if /usr/sbin/nbg7815-extroot auto > /tmp/nbg7815-storage.log 2>&1; then
-		logger -t nbg7815-storage "Extroot prepared. Rebooting once."
+		logger -t nbg7815-storage "Storage stage complete. Rebooting."
 		sync
 		reboot
 	else

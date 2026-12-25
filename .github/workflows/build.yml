@@ -63,7 +63,7 @@ on:
         type: boolean
         default: false
       extended_storage:
-        description: Auto-expand overlay on compatible p11 or merged p10 at first boot (one reboot)
+        description: Merge factory p10+p11 (rewrites GPT, two reboots) or reuse merged p10
         type: boolean
         default: false
       russian:
@@ -110,7 +110,7 @@ jobs:
         if: steps.daily.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget swig libelf-dev libgmp-dev libmpc-dev libfuse-dev
+          sudo apt-get install -y fdisk build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget swig libelf-dev libgmp-dev libmpc-dev libfuse-dev
           df -h .
       - name: Check modules and compile NBG7815
         if: steps.daily.outputs.cache-hit != 'true'

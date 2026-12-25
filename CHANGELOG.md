@@ -1,3 +1,8 @@
+# 0.3.0 (experimental)
+
+* Opt-in factory GPT merge with verified p11 file copy and staged ext4 growth.
+* Reuse existing merged p10 and previously managed p11 on upgrades.
+
 # 0.2.1 (experimental)
 
 * Recognize previously merged ext4 p10 and migrate legacy fstab without repartitioning.

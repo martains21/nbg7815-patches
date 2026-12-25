@@ -170,7 +170,8 @@ merged=0
 mode=${1:-}
 case "$mode" in
 	auto)
-		[ "$#" = 1 ] && [ -f /tmp/nbg7815-storage-firstboot ] || fail "First boot only"
+		[ "$#" = 1 ] || fail "Unexpected arguments"
+		[ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || fail "First boot only"
 		loop=
 		while read -r source target filesystem options rest; do
 			[ "$target" = /overlay ] || continue
@@ -184,6 +185,10 @@ case "$mode" in
 			*) fail "Unexpected overlay backing device" ;;
 		esac
 		detect_target
+		if [ -f /overlay/.g5-resize ]; then
+			[ "$merged" = 1 ] && [ "$(cat /overlay/.g5-resize)" = "$uuid" ] ||
+				fail "Interrupted GPT migration. Check disk before retrying"
+		fi
 		;;
 	check|enable)
 		[ "$#" = 3 ] || fail "Expected check|enable DEVICE UUID"
@@ -208,8 +213,17 @@ mounted=1
 check_layout
 echo "Checked $dev ($uuid)"
 [ "$mode" != check ] || exit 0
+if [ "$mode" = auto ] && [ "$merged" = 0 ] && [ ! -e "$tmp/.g5-owner" ]; then
+	. /lib/nbg7815-merge.sh
+	g5_merge_factory
+	exit 0
+fi
 umount "$tmp"
 mounted=0
+if [ "$mode" = auto ] && [ -f /overlay/.g5-resize ]; then
+	resize2fs "$dev"
+	e2fsck -fn "$dev"
+fi
 mount -t ext4 -o nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
 check_layout
@@ -224,4 +238,7 @@ uci set fstab.g5ext.target=/overlay
 uci set fstab.g5ext.fstype=ext4
 uci set fstab.g5ext.enabled=1
 uci commit fstab
+if [ "$mode" = auto ] && [ -f /overlay/.g5-resize ]; then
+	rm /overlay/.g5-resize
+fi
 echo "Prepared $dev. Verify the /overlay mount after reboot."
