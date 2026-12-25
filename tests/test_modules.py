@@ -2,6 +2,7 @@
 
 from itertools import combinations
 from pathlib import Path
+import json
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -47,6 +48,24 @@ class ModulesTest(unittest.TestCase):
 
                     self.assertEqual("bluez-utils" in profile, "bluetooth" in modules)
                     self.assertEqual("ucode-mod-digest" in profile, "wifi160" in modules or "diagnostics" in modules)
+                    base = root / BASE_FILES
+                    controls = base / "etc/config/nbg7815"
+                    hardware = "fan" in modules or "led" in modules
+                    self.assertEqual(controls.exists(), hardware)
+                    if hardware:
+                        config = controls.read_text()
+                        self.assertEqual("config rgb" in config, "led" in modules)
+                        self.assertEqual("profile 'balanced'" in config, "fan" in modules)
+                        self.assertTrue((base / "etc/init.d/nbg7815").stat().st_mode & 0o111)
+                    ui = hardware and "luci" in modules
+                    menu = base / "usr/share/luci/menu.d/nbg7815.json"
+                    self.assertEqual(menu.exists(), ui)
+                    if ui:
+                        page = json.loads(menu.read_text())["admin/system/nbg7815"]
+                        view = page["action"]["path"] + ".js"
+                        self.assertTrue((base / "www/luci-static/resources/view" / view).is_file())
+                        acl = json.loads((base / "usr/share/rpcd/acl.d/nbg7815.json").read_text())
+                        self.assertEqual(acl["nbg7815"]["write"], {"uci": ["nbg7815"]})
                     diag = root / BASE_FILES / "usr/bin/nbg7815-diag"
                     self.assertEqual(diag.is_file(), "diagnostics" in modules)
                     for feature, service in (("wifi160", "wifi"), ("bluetooth", "bluetooth")):

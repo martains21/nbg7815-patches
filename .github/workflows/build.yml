@@ -15,7 +15,16 @@ on:
         type: boolean
         default: true
       fan:
-        description: Balanced fan cooling (65/58 C)
+        description: Automatic kernel fan cooling
+        type: boolean
+        default: true
+      fan_profile:
+        description: Initial fan profile
+        type: choice
+        options: [balanced, silent, performance]
+        default: balanced
+      luci_controls:
+        description: Armor G5 hardware page in LuCI
         type: boolean
         default: true
       thermal:
@@ -64,6 +73,8 @@ jobs:
           VERSION: ${{ inputs.version || 'latest' }}
           LED: ${{ github.event_name == 'push' || inputs.led }}
           FAN: ${{ github.event_name == 'push' || inputs.fan }}
+          FAN_PROFILE: ${{ inputs.fan_profile || 'balanced' }}
+          LUCI_CONTROLS: ${{ github.event_name == 'push' || inputs.luci_controls }}
           THERMAL: ${{ github.event_name == 'push' || inputs.thermal }}
           BLUETOOTH: ${{ github.event_name == 'push' || inputs.bluetooth }}
           DIAGNOSTICS: ${{ github.event_name == 'push' || inputs.diagnostics }}

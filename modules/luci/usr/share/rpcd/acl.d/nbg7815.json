@@ -1,0 +1,7 @@
+{
+  "nbg7815": {
+    "description": "Configure Armor G5 cooling and RGB",
+    "read": { "uci": ["nbg7815"] },
+    "write": { "uci": ["nbg7815"] }
+  }
+}

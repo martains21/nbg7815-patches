@@ -9,7 +9,8 @@ import subprocess
 PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
-SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics")
+SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
+PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 
 
@@ -24,7 +25,7 @@ def package_patch(root: Path, packages: list[str]) -> str:
                                 "a/" + PROFILE, "b/" + PROFILE))
 
 
-def module_files(name: str, country: str) -> str:
+def module_files(name: str, *, country: str = "PA", controls: str = "") -> str:
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
     parts = []
@@ -37,13 +38,35 @@ def module_files(name: str, country: str) -> str:
         content = path.read_text()
         if name == "region":
             content = content.replace("@COUNTRY@", country)
+        if name == "controls" and path.name == "nbg7815" and path.parent.name == "config":
+            content = controls
         parts.extend(unified_diff([], content.splitlines(True), "/dev/null", f"b/{target}"))
     if not parts:
         raise ValueError(f"No files for module {name}")
     return "".join(parts)
 
 
-def apply_modules(root: Path, modules: list[str], check: bool, country: str = "PA") -> None:
+def control_files(modules: list[str], profile: str) -> str:
+    """Install only the selected UCI sections, with optional LuCI integration."""
+    if profile not in PROFILES:
+        raise ValueError(f"FAN_PROFILE must be one of {PROFILES}")
+    source = MODULES / "controls/etc/config/nbg7815"
+    fan, bar = source.read_text().split("\n\n")
+    sections = []
+    if "fan" in modules:
+        sections.append(fan.replace("@PROFILE@", profile))
+    if "led" in modules:
+        sections.append(bar.strip())
+    if not sections:
+        return ""
+    patch = module_files("controls", controls="\n\n".join(sections) + "\n")
+    if "luci" in modules:
+        patch += module_files("luci")
+    return patch
+
+
+def apply_modules(root: Path, modules: list[str], check: bool, country: str = "PA",
+                  profile: str = "balanced") -> None:
     """Run one atomic git apply. In check mode leave the source tree unchanged."""
     if country not in Path(__file__).with_name("countries.txt").read_text().split():
         raise ValueError("COUNTRY must be a wireless-regdb country code or 00")
@@ -51,14 +74,21 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
         print("No optional modules selected")
         return
     parts = []
+    controls = control_files(modules, profile)
+    if controls:
+        parts.append(controls)
     for name in modules:
+        if name == "luci":
+            continue
         if name in ("led", "fan", "thermal", "open_wifi"):
             parts.append((PATCHES / f"{name}.patch").read_text())
         if name not in ("led", "fan", "thermal"):
-            parts.append(module_files(name, country))
+            parts.append(module_files(name, country=country))
     packages = required_packages(modules)
     if packages:
         parts.append(package_patch(root, packages))
+    if not parts:
+        return
     args = ["git", "apply"]
     if check:
         args.append("--check")
@@ -89,6 +119,7 @@ if __name__ == "__main__":
     parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
     parser.add_argument("--open-wifi", choices=["true", "false"], default=os.getenv("OPEN_WIFI", "false"))
     parser.add_argument("--country", default=os.getenv("COUNTRY", "PA"))
+    parser.add_argument("--fan-profile", choices=PROFILES, default=os.getenv("FAN_PROFILE", "balanced"))
     options = parser.parse_args()
     if options.open_wifi not in ("true", "false"):
         parser.error("OPEN_WIFI must be true or false")
@@ -99,6 +130,6 @@ if __name__ == "__main__":
     if options.open_wifi == "true":
         selected.append("open_wifi")
     try:
-        apply_modules(options.root, selected, options.action == "check", options.country.upper())
+        apply_modules(options.root, selected, options.action == "check", options.country.upper(), options.fan_profile)
     except ValueError as error:
         parser.error(str(error))

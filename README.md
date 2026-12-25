@@ -23,6 +23,30 @@ Hardware and diagnostic options default to true. OPEN_WIFI defaults to false. WI
 Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. No storage migration. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
 
 
+## Fan and RGB controls
+
+The standard LuCI menu **System → Armor G5 hardware** uses UCI config `/etc/config/nbg7815`. Save & Apply triggers a service reload. The page only includes sections for enabled hardware. Set `LUCI_CONTROLS=false` to omit the menu, view and ACL while keeping CLI control. Standard LuCI packages are unchanged. The extra files are updated with the firmware.
+
+| FAN_PROFILE | Start / stop | Purpose |
+| --- | --- | --- |
+| silent | 75 / 68 °C | Later fan start |
+| balanced | 65 / 58 °C | Default |
+| performance | 55 / 48 °C | Earlier fan start |
+
+Before the service starts, the kernel uses the Balanced trip. The service changes only the CPU cluster active trip linked to gpio-fan. A missing binding or unexpected hysteresis leaves kernel settings unchanged. Check the actual state with `nbg7815-diag` and inspect the system log for errors. The thresholds are experimental.
+
+For example, to change settings over SSH without rebooting:
+
+```sh
+uci set nbg7815.fan.profile='performance'
+uci set nbg7815.bar.color='cyan'
+uci set nbg7815.bar.brightness='20'
+uci commit nbg7815
+/etc/init.d/nbg7815 reload
+```
+
+All nine groups share a color (blue, green, red, purple, cyan or white) and brightness from 0 to 100. Zero turns them off. Choose `system` to stop applying custom colors when using standard OpenWrt LED rules. The last color remains until the next LED rule runs.
+
 ## Initial wireless setup
 
 `COUNTRY=PA` is the project default. Set the country of operation before building. The list in `scripts/countries.txt` comes from wireless-regdb 2026.09.03, pinned by OpenWrt 25.12.7. Existing UCI radio settings are preserved.

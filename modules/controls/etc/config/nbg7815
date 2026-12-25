@@ -1,0 +1,6 @@
+config cooling 'fan'
+	option profile '@PROFILE@'
+
+config rgb 'bar'
+	option color 'blue'
+	option brightness '25'
