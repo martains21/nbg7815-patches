@@ -1,3 +1,7 @@
+# 0.2.1 (experimental)
+
+* Recognize previously merged ext4 p10 and migrate legacy fstab without repartitioning.
+
 # 0.2.0 (experimental)
 
 * Optional automatic first-boot extroot on existing NBG7815 ext4 p11.

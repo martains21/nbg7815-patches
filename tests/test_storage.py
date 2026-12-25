@@ -117,8 +117,11 @@ class AutomaticStorageTest(unittest.TestCase):
         self.write("functions", """
 config_load() { :; }
 config_foreach() { "$1" section; }
-config_get_bool() { enabled=0; if [ "$scenario" = enabled ]; then enabled=1; fi; }
-config_get() { target=/overlay; device=; id=; label=; }
+config_get_bool() { enabled=0; if [ "$scenario" = enabled ] || [ "$scenario" = legacy ]; then enabled=1; fi; }
+config_get() {
+    target=/overlay; device=; id=; label=; fstype=ext4
+    if [ "$scenario" = legacy ]; then device=$dev; fi
+}
 """)
         mock = """
 scenario=$1
@@ -126,6 +129,7 @@ set -- auto
 blkid() {
     case "$3" in
         TYPE) echo ext4 ;;
+        LABEL) echo overlay ;;
         UUID) echo 11111111-2222-3333-4444-555555555555 ;;
         *) echo "$dev" ;;
     esac
@@ -198,3 +202,22 @@ boot 0
 """
         result = subprocess.run(["sh", "-c", service], cwd=self.root, capture_output=True, text=True)
         self.assertEqual(result.stdout, "reboot\n", result.stderr)
+
+    def test_merged_overlay(self) -> None:
+        """Adopt legacy p10 once, retaining the old upper and disabling its duplicate mount."""
+        (self.root / "sys/block/mmcblk0/mmcblk0p11").rename(self.root / "unused")
+        self.write("sys/block/mmcblk0/size", "7405568")
+        self.write("sys/block/mmcblk0/mmcblk0p10/size", "7098301")
+        self.write("sys/class/block/mmcblk0p10/dev", "179:10")
+        self.write("dev/mmcblk0p10", "")
+        self.write("volume/upper/old", "keep")
+        (self.volume / "work").mkdir()
+        (self.volume / "etc").mkdir()
+        result = self.migrate("legacy")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = (self.root / "commands").read_text()
+        self.assertEqual(commands.count("fstab.@mount[0].enabled=0"), 2)
+        self.assertIn("mmcblk0p10", commands)
+        self.assertIn("commit fstab", commands)
+        self.assertEqual(len(list(self.volume.glob(".g5-previous.*/upper/old"))), 1)
+        self.assertEqual((self.volume / "upper/settings").read_text(), "initial\n")

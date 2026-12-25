@@ -9,7 +9,7 @@ Use **Run workflow** with the default stable release or a numbered version. Sche
 
 `PWM=true` requires FAN. This experimental alternative uses Linux pwm-gpio on GPIO21 at 25 kHz and pwm-fan with kernel thermal states 0/204/255. Full duty starts at 80 °C with 5 °C hysteresis. GPIO reference from [shaggitza](https://github.com/shaggitza/nbg7815-nss-builds). Confirm reliable spin-up on hardware before use. The normal GPIO fan is the default.
 
-`EXTENDED_STORAGE=true` automatically prepares extroot on the documented 2.75 GiB ext4 p11 layout and reboots once. Select it again on upgrades. Old upper layers remain on disk, isolated from the new firmware. See [storage and recovery](docs/storage.ru.md). `RUSSIAN=true` includes Russian LuCI translations. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
+`EXTENDED_STORAGE=true` automatically prepares extroot on the documented ext4 p11 or previously merged p10 layout and reboots once. Select it again on upgrades. Old upper layers remain on disk, isolated from the new firmware. See [storage and recovery](docs/storage.ru.md). `RUSSIAN=true` includes Russian LuCI translations. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
 
 ## Experimental backports for OpenWrt 25.12.7
 

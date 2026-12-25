@@ -63,7 +63,7 @@ on:
         type: boolean
         default: false
       extended_storage:
-        description: Auto-expand overlay on compatible p11 at first boot (one reboot)
+        description: Auto-expand overlay on compatible p11 or merged p10 at first boot (one reboot)
         type: boolean
         default: false
       russian:
