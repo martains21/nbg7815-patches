@@ -141,3 +141,6 @@ msgstr "Длительность свечения и паузы"
 
 msgid "Steady"
 msgstr "Без мигания"
+
+msgid "Overrides set the start temperature in °C. Leave blank for profile defaults. The default hysteresis is 5 °C."
+msgstr "Задайте порог включения в °C или оставьте поле пустым для выбора по профилю. Гистерезис по умолчанию 5 °C."

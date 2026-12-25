@@ -43,7 +43,7 @@ start_service() {
 		. /lib/nbg7815-cpu.sh
 		apply_cpu_policy || result=1
 	fi
-	if [ "$(config_get fan TYPE)" = cooling ]; then
+	if [ ! -x /sbin/fanctld ] && [ "$(config_get fan TYPE)" = cooling ]; then
 		if apply_cooling; then
 			rm -f /tmp/nbg7815-fan-error
 		else

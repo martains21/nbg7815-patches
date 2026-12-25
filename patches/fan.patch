@@ -1,24 +1,25 @@
-Adapted from OpenWrt f29dfe25b (Balanced 65/58 C) by André Valentin (fan and thermal co-developed with Semih Baskan).
+GPIO export from nbg7815-v25.12.0-patched, GPIO22 from OpenWrt f29dfe25b by André Valentin (fan and thermal co-developed with Semih Baskan).
 
 --- a/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
 +++ b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
-@@ -29,6 +29,15 @@
+@@ -29,6 +29,16 @@
  		stdout-path = "serial0:115200n8";
  	};
  
-+	fan: fan {
-+		compatible = "gpio-fan";
-+		gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
-+		/* nominal rpm of the stock fan */
-+		gpio-fan,speed-map = <0 0>,
-+				     <3000 1>;
-+		#cooling-cells = <2>;
++	gpio_export {
++		compatible = "gpio-export";
++		#size-cells = <0>;
++		fan {
++			gpio-export,name = "fan";
++			gpio-export,output = <1>;
++			gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
++		};
 +	};
 +
  	keys {
  		compatible = "gpio-keys";
  
-@@ -41,6 +50,13 @@
+@@ -41,6 +51,13 @@
  };
  
  &tlmm {
@@ -32,27 +33,3 @@ Adapted from OpenWrt f29dfe25b (Balanced 65/58 C) by André Valentin (fan and th
  	mdio_pins: mdio-pins {
  		mdc {
  			pins = "gpio68";
-@@ -447,3 +463,23 @@
- 
- 	qcom,ath11k-calibration-variant = "Zyxel-NBG7815";
- };
-+
-+#define G5_FULL_SPEED 1
-+#include "ipq8074-nbg7815-cooling.dtsi"
-+
-+&cluster_thermal {
-+	trips {
-+		cluster_fan: cluster-fan {
-+			temperature = <65000>;
-+			hysteresis = <7000>;
-+			type = "active";
-+		};
-+	};
-+
-+	cooling-maps {
-+		map2 {
-+			trip = <&cluster_fan>;
-+			cooling-device = <&fan THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
-+		};
-+	};
-+};

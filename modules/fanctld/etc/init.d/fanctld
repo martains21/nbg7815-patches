@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# Adapted from nbg7815-v25.12.0-patched.
+START=95
+USE_PROCD=1
+
+start_service() {
+	local enabled
+	[ "$(board_name)" = zyxel,nbg7815 ] || return 0
+	/bin/fanctl start || return 1
+	config_load fanctld || return 1
+	config_get_bool enabled config Enabled 1
+	[ "$enabled" = 1 ] || return 0
+	procd_open_instance
+	procd_set_param command /sbin/fanctld
+	procd_set_param file /etc/config/fanctld /etc/config/nbg7815
+	procd_set_param respawn
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+stop_service() {
+	/bin/fanctl start
+}
+
+service_triggers() {
+	procd_add_reload_trigger fanctld nbg7815
+}

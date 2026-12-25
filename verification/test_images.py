@@ -26,6 +26,18 @@ class ImageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_files(paths, modules, True)
 
+    def test_fan_backends(self) -> None:
+        """Require one boot controller and reject fanctld on the PWM image."""
+        base = {"etc/config/nbg7815", "etc/init.d/nbg7815", "etc/rc.d/S98nbg7815"}
+        gpio = base | {"etc/init.d/fanctld", "etc/rc.d/S95fanctld", "sbin/fanctld",
+                       "bin/fanctl", "etc/config/fanctld"}
+        check_files(gpio, {"fan"}, False)
+        check_files(base, {"fan", "pwm"}, False)
+        with self.assertRaises(ValueError):
+            check_files(gpio, {"fan", "pwm"}, False)
+        with self.assertRaises(ValueError):
+            check_files(base, {"fan"}, False)
+
     def test_images(self) -> None:
         """Validate actual SquashFS and tar handling on both variants and detect corruption."""
         for storage in (True, False):

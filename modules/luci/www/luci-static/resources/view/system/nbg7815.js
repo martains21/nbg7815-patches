@@ -22,12 +22,25 @@ return view.extend({
 
 		if (uci.get('nbg7815', 'fan')) {
 			const fan = map.section(form.NamedSection, 'fan', 'cooling', _('Cooling'));
+			const daemon = '@FANCTLD@' === 'yes';
 			const profile = fan.option(form.ListValue, 'profile', _('Fan profile'),
+				daemon ? _('Overrides set the start temperature in °C. Leave blank for profile defaults. The default hysteresis is 5 °C.') :
 				_('CPU on / off thresholds are shown below. Board sensors (60 / 53 °C), 10G PHY (70 / 63 °C), Wi-Fi and NSS (75 / 68 °C) can independently request full speed when available.'));
-			profile.value('silent', _('Silent') + ' (75 / 68 °C)');
-			profile.value('balanced', _('Balanced') + ' (65 / 58 °C)');
-			profile.value('performance', _('Performance') + ' (55 / 48 °C)');
+			profile.value('silent', _('Silent') + (daemon ? ' (+3 °C)' : ' (75 / 68 °C)'));
+			profile.value('balanced', _('Balanced') + (daemon ? ' (+0 °C)' : ' (65 / 58 °C)'));
+			profile.value('performance', _('Performance') + (daemon ? ' (-5 °C)' : ' (55 / 48 °C)'));
 			profile.rmempty = false;
+			if (daemon) {
+				for (const [key, label] of [
+					['cpu', 'CPU'], ['nss', 'NSS'], ['wcss', 'WCSS'],
+					['wifi0', 'ath11k phy0'], ['wifi1', 'ath11k phy1'],
+					['aqr', '10G PHY'], ['board', 'TMP103']
+				]) {
+					const limit = fan.option(form.Value, key, label + ' (°C)');
+					limit.datatype = 'and(uinteger,range(40,85))';
+					limit.rmempty = true;
+				}
+			}
 		}
 
 		if (uci.get('nbg7815', 'bar')) {

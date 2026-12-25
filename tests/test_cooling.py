@@ -32,6 +32,10 @@ class CoolingTest(unittest.TestCase):
                     apply_modules(root, modules, False)
                     board = (root / BOARD).read_text()
                     self.assertEqual("g5_aux: tmp103@70" in board, thermal)
+                    if not pwm:
+                        self.assertIn('gpio-export,name = "fan"', board)
+                        self.assertNotIn("G5_FULL_SPEED", board)
+                        continue
                     preamble = """
 /dts-v1/;
 / {

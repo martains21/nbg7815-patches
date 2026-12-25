@@ -1,0 +1,136 @@
+#!/bin/sh
+# Adapted from the NBG7815 fanctld in nbg7815-v25.12.0-patched.
+. /lib/functions.sh
+
+in_range() {
+	case "$1" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+# Explicit per-sensor degrees override the profile and legacy millidegree defaults.
+threshold() {
+	local value
+	config_get value fan "$1"
+	if [ -n "$value" ]; then
+		in_range "$value" 40 85 || return 1
+		echo "$((value * 1000))"
+	else
+		echo "$(($2 + offset))"
+	fi
+}
+
+load_config() {
+	local profile offset
+	config_load fanctld || return 1
+	config_get delay config Delay 5
+	config_get hit_level config Hits 3
+	config_get temp_trip config Temp 75000
+	config_get temp_hyst config Hyst 5000
+	config_get debug config Debug 0
+	in_range "$delay" 1 30 && in_range "$hit_level" 1 10 &&
+		in_range "$temp_trip" 50000 80000 && in_range "$temp_hyst" 1000 15000 || return 1
+	config_load nbg7815 || return 1
+	config_get profile fan profile balanced
+	case "$profile" in
+		silent) offset=3000 ;;
+		balanced) offset=0 ;;
+		performance) offset=-5000 ;;
+		*) return 1 ;;
+	esac
+	cpu=$(threshold cpu "$temp_trip") || return 1
+	nss=$(threshold nss "$temp_trip") || return 1
+	wcss=$(threshold wcss "$temp_trip") || return 1
+	wifi0=$(threshold wifi0 "$((temp_trip + 2000))") || return 1
+	wifi1=$(threshold wifi1 "$temp_trip") || return 1
+	aqr=$(threshold aqr "$((temp_trip + 2000))") || return 1
+	board=$(threshold board 65000) || return 1
+}
+
+# One hot reading requests cooling. Only a complete cool set releases it.
+sample() {
+	local value
+	if ! read -r value < "$1"; then fault=1; return; fi
+	if ! in_range "$value" 1 150000; then fault=1; return; fi
+	if [ "$value" -ge "$2" ]; then hot=1; reason="$1=$value"; fi
+	if [ "$value" -gt "$(($2 - temp_hyst))" ]; then cool=0; fi
+	if [ "$value" -ge 90000 ]; then urgent=1; fi
+}
+
+check_temps() {
+	local zone name hw file path limit cluster=0
+	hot=0 cool=1 fault=0 urgent=0 reason=
+	for zone in /sys/class/thermal/thermal_zone*; do
+		read -r name < "$zone/type" 2>/dev/null || continue
+		case "$name" in
+			cluster-thermal) limit=$cpu; cluster=1 ;;
+			cpu[0-9]*-thermal) limit=$cpu ;;
+			nss*-thermal) limit=$nss ;;
+			wcss-*-thermal) limit=$wcss ;;
+			aqr113c-thermal|g5-10g) limit=$aqr ;;
+			tmp103-board|g5-board|g5-aux) limit=$board ;;
+			*) continue ;;
+		esac
+		sample "$zone/temp" "$limit"
+	done
+	[ "$cluster" = 1 ] || fault=1
+	for hw in /sys/class/hwmon/hwmon*; do
+		read -r name < "$hw/name" 2>/dev/null || continue
+		case "$name" in
+			tmp103) limit=$board ;;
+			90000mdio108|aqr*|aquantia*) limit=$aqr ;;
+			ath11k_hwmon)
+				path=$(readlink -f "$hw")
+				case "$path/" in
+					*/phy0/*) limit=$wifi0 ;;
+					*/phy1/*) limit=$wifi1 ;;
+					*) limit=$wcss ;;
+				esac ;;
+			*) continue ;;
+		esac
+		for file in "$hw"/temp*_input; do
+			[ -f "$file" ] && sample "$file" "$limit"
+		done
+	done
+}
+
+update_fan() {
+	local state action=
+	check_temps
+	state=$(fanctl status) || return 1
+	if [ "$fault" = 1 ] || [ "$urgent" = 1 ]; then
+		trip_hits=0 clr_hits=0
+		action=start
+	elif [ "$hot" = 1 ]; then
+		trip_hits=$((trip_hits + 1)) clr_hits=0
+		[ "$trip_hits" -ge "$hit_level" ] && action=start
+	elif [ "$cool" = 1 ]; then
+		clr_hits=$((clr_hits + 1)) trip_hits=0
+		[ "$clr_hits" -ge "$hit_level" ] && action=stop
+	else
+		trip_hits=0 clr_hits=0
+	fi
+	if [ "$fault" = 1 ]; then
+		touch /tmp/nbg7815-fan-error
+	elif [ -f /tmp/nbg7815-fan-error ]; then
+		rm -f /tmp/nbg7815-fan-error
+	fi
+	[ "$debug" = 1 ] && logger -t fanctld "state=$state hot=$hot cool=$cool fault=$fault $reason"
+	case "$state:$action" in
+		disable:start|enable:stop)
+			fanctl "$action" || return 1
+			logger -t fanctld "Fan $action fault=$fault $reason" ;;
+	esac
+	return 0
+}
+
+main() {
+	trap 'fanctl start' EXIT
+	trap 'exit 0' INT TERM
+	load_config || { touch /tmp/nbg7815-fan-error; return 1; }
+	trip_hits=0 clr_hits=0
+	while true; do
+		update_fan || return 1
+		sleep "$delay"
+	done
+}
+main "$@"

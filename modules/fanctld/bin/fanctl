@@ -1,0 +1,12 @@
+#!/bin/sh
+# Adapted from Karol Przybylski's NBG7815 fanctl. Only the board fan is allowed.
+gpio=/sys/class/gpio/fan/value
+case "$1" in
+	start) echo 1 > "$gpio" ;;
+	stop) echo 0 > "$gpio" ;;
+	status)
+		read -r state < "$gpio" || exit 1
+		case "$state" in 1) echo enable ;; 0) echo disable ;; *) exit 1 ;; esac
+		;;
+	*) echo "usage: fanctl [start|stop|status]" >&2; exit 1 ;;
+esac

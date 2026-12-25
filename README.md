@@ -27,7 +27,7 @@ CPUFREQ, STEERING, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI defaul
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
 | LED | LP5569 kernel package and nine RGB groups | [driver](https://github.com/openwrt/openwrt/commit/ef552acd9), [board](https://github.com/openwrt/openwrt/commit/ea62d98e7) |
-| FAN | GPIO fan and CPU thermal trip, experimental 65 °C on / 58 °C off | [cooling](https://github.com/openwrt/openwrt/commit/f29dfe25b) |
+| FAN | Legacy fanctld with named sensor discovery and per-group overrides | [cooling](https://github.com/openwrt/openwrt/commit/f29dfe25b) |
 | THERMAL | Second I²C bus and TMP103 | [sensor](https://github.com/openwrt/openwrt/commit/f29dfe25b), [SPI fix](https://github.com/openwrt/openwrt/commit/04860d8c2) |
 
 Backports by adaptation of work by André Valentin and Semih Baskan. The USB regulator change is excluded. Storage migration is disabled by default. Automatic Wi-Fi activation requires explicit opt-in. Hardware behavior, LED colors and fan thresholds require device tests. Do not deploy experimental images on a production router.
@@ -37,17 +37,19 @@ Backports by adaptation of work by André Valentin and Semih Baskan. The USB reg
 
 [Охлаждение и сохранение PSKEY](docs/hardware.ru.md)
 
-The kernel also accepts independent full-speed requests from available TMP103 sensors (60/53 °C), the AQR113C (70/63 °C), WCSS A0/A1 and NSS Top (75/68 °C). These experimental thresholds are fixed across CPU profiles. Check Fan zone lines in nbg7815-diag for actual bindings.
+With PWM enabled, the kernel accepts independent full-speed requests from available TMP103 sensors (60/53 °C), the AQR113C (70/63 °C), WCSS A0/A1 and NSS Top (75/68 °C). These experimental thresholds are fixed across CPU profiles. Check Fan zone lines in nbg7815-diag for actual bindings.
 
 The standard LuCI menu **System → Armor G5 hardware** uses UCI config `/etc/config/nbg7815`. Save & Apply triggers a service reload. The page only includes sections for enabled hardware. Set `LUCI_CONTROLS=false` to omit the menu, view and ACL while keeping CLI control. Standard LuCI packages are unchanged. The extra files are updated with the firmware.
 
-| FAN_PROFILE | Start / stop | Purpose |
-| --- | --- | --- |
-| silent | 75 / 68 °C | Later fan start |
-| balanced | 65 / 58 °C | Default |
-| performance | 55 / 48 °C | Earlier fan start |
+The default fanctld reads the original /etc/config/fanctld (75 °C, 5 °C hysteresis, three consecutive samples, 5 s interval). It also reads optional overrides from nbg7815.fan. GPIO21 starts high. Missing CPU cluster readings trigger cooling. The daemon and kernel PWM controller are mutually exclusive.
 
-Before the service starts, the kernel uses the Balanced trip. The service changes only the CPU cluster active trip linked to gpio-fan or pwm-fan. A missing binding or unexpected hysteresis leaves kernel settings unchanged. Check the actual state with `nbg7815-diag` and inspect the system log for errors. The thresholds are experimental.
+| FAN_PROFILE | fanctld default thresholds | PWM CPU start / stop |
+| --- | --- | --- |
+| silent | +3 °C | 75 / 68 °C |
+| balanced | unchanged | 65 / 58 °C |
+| performance | −5 °C | 55 / 48 °C |
+
+See the hardware guide for the thresholds by sensor. An explicit fanctld threshold overrides the profile. Check the command with `fanctl status`. Actual rotation requires separate verification.
 
 For example, to change settings over SSH without rebooting:
 

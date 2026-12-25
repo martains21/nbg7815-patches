@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       fan:
-        description: Automatic kernel fan cooling
+        description: Automatic fan cooling (fanctld by default)
         type: boolean
         default: true
       fan_profile:

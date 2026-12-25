@@ -1,3 +1,8 @@
+# 0.5.0 (experimental)
+
+* Restore fanctld for GPIO with direct ath11k and TMP103 readings, consecutive samples and LuCI thresholds.
+* Keep the kernel PWM driver and its thermal maps as a separate build choice.
+
 # 0.4.1 (experimental)
 
 * Retire the previous overlay only until the replacement passes late boot checks.

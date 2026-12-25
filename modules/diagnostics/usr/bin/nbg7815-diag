@@ -35,7 +35,10 @@ for (let dev in glob('/sys/class/thermal/cooling_device*') || []) {
 	fans++;
 	printf('Fan command: %s / %s (not measured RPM)\n', attr(dev + '/cur_state'), attr(dev + '/max_state'));
 }
-if (!fans) print('GPIO fan: no cooling device found\n');
+let gpio = attr('/sys/class/gpio/fan/value');
+if (gpio != null)
+	printf('fanctld GPIO command: %s (not measured RPM)\n', gpio == '1' ? 'on' : 'off');
+else if (!fans) print('No fan control found\n');
 
 // Only report trips actually bound to the board fan.
 for (let zone in glob('/sys/class/thermal/thermal_zone*') || []) {

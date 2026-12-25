@@ -32,7 +32,7 @@ def package_patch(root: Path, packages: list[str]) -> str:
                                 "a/" + PROFILE, "b/" + PROFILE))
 
 
-def module_files(name: str, *, country: str = "PA", controls: str = "", cpu: bool = False) -> str:
+def module_files(name: str, *, country: str = "PA", controls: str = "", cpu: bool = False, daemon: bool = False) -> str:
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
     parts = []
@@ -45,6 +45,7 @@ def module_files(name: str, *, country: str = "PA", controls: str = "", cpu: boo
         content = path.read_text()
         if name == "luci" and path.suffix == ".js":
             content = content.replace("@CPU_CONTROL@", "yes" if cpu else "no")
+            content = content.replace("@FANCTLD@", "yes" if daemon else "no")
         if name == "region":
             content = content.replace("@COUNTRY@", country)
         if name == "controls" and path.name == "nbg7815" and path.parent.name == "config":
@@ -72,7 +73,8 @@ def control_files(modules: list[str], profile: str) -> str:
         return ""
     patch = module_files("controls", controls="\n\n".join(sections) + "\n")
     if "luci" in modules:
-        patch += module_files("luci", cpu="cpufreq" in modules)
+        patch += module_files("luci", cpu="cpufreq" in modules,
+                             daemon="fan" in modules and "pwm" not in modules)
     return patch
 
 
@@ -97,7 +99,10 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
             patch = "pwm" if name == "fan" and "pwm" in modules else name
             parts.append((PATCHES / f"{patch}.patch").read_text())
         if name == "fan":
-            parts.append((PATCHES / "cooling.patch").read_text())
+            if "pwm" in modules:
+                parts.append((PATCHES / "cooling.patch").read_text())
+            else:
+                parts.append(module_files("fanctld"))
         if name == "extended_storage":
             name = "storage"
         if name not in ("fan", "thermal", "pwm"):
@@ -131,8 +136,6 @@ def required_packages(modules: list[str]) -> list[str]:
                          "sfdisk", "tune2fs", "resize2fs"])
     if "pwm" in modules:
         packages.extend(["kmod-gpio-pwm", "kmod-hwmon-pwmfan"])
-    elif "fan" in modules:
-        packages.append("kmod-hwmon-gpiofan")
     if "bluetooth" in modules:
         packages.extend(["bluez-utils", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
     if "wifi160" in modules or "diagnostics" in modules:

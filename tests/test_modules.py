@@ -42,8 +42,9 @@ class ModulesTest(unittest.TestCase):
                     profile = (root / PROFILE).read_text().split("define Device/zyxel_nbg7815\n")[1].split("endef")[0]
                     self.assertEqual(dts.count('compatible = "ti,lp5569"'), 3 if "led" in modules else 0)
                     self.assertEqual(dts.count('compatible = "ti,tmp103"'), 2 if "thermal" in modules else 1)
-                    self.assertEqual("cluster_fan:" in dts, "fan" in modules)
-                    self.assertEqual("kmod-hwmon-gpiofan" in profile, "fan" in modules)
+                    self.assertEqual('gpio-export,name = "fan"' in dts, "fan" in modules)
+                    self.assertNotIn("kmod-hwmon-gpiofan", profile)
+                    self.assertEqual((root / BASE_FILES / "sbin/fanctld").exists(), "fan" in modules)
                     self.assertEqual("kmod-leds-lp5569" in profile, "led" in modules)
 
                     self.assertEqual("bluez-utils" in profile, "bluetooth" in modules)
@@ -69,7 +70,9 @@ class ModulesTest(unittest.TestCase):
                         view = page["action"]["path"] + ".js"
                         source = (base / "www/luci-static/resources/view" / view).read_text()
                         self.assertNotIn("@CPU_CONTROL@", source)
-                        self.assertEqual("'yes' === 'yes'" in source, "cpufreq" in modules)
+                        self.assertEqual("if ('yes' === 'yes' && uci.get('nbg7815', 'cpu')" in source,
+                                         "cpufreq" in modules)
+                        self.assertEqual("const daemon = 'yes' === 'yes'" in source, "fan" in modules)
                         acl = json.loads((base / "usr/share/rpcd/acl.d/nbg7815.json").read_text())
                         self.assertEqual(acl["nbg7815"]["write"], {"uci": ["nbg7815"]})
                     diag = root / BASE_FILES / "usr/bin/nbg7815-diag"
@@ -98,6 +101,7 @@ class ModulesTest(unittest.TestCase):
         apply_modules(self.root, modules, False)
         self.assertEqual((self.root / PROFILE).read_text().count("kmod-gpio-pwm"), 1)
         self.assertTrue((self.root / BASE_FILES / "usr/sbin/nbg7815-extroot").is_file())
+        self.assertFalse((self.root / BASE_FILES / "sbin/fanctld").exists())
         self.assertIn("cluster_full", (self.root / DTS).read_text())
         with self.assertRaises(ValueError):
             apply_modules(self.root, ["pwm"], True)

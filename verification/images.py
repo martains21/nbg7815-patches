@@ -39,7 +39,7 @@ def check_size(kernel: int, root: int) -> None:
         raise ValueError(f"Invalid root size {root} for the 60 MiB slot and 64 KiB alignment")
 
 
-def check_files(paths: set[str], modules: set[str], merge: bool) -> None:
+def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bool = False) -> None:
     """Match the selected modules and startup links to the actual SquashFS listing."""
     def expect(path: str, enabled: bool) -> None:
         """Reject missing features and unexpected opt-in features."""
@@ -53,6 +53,11 @@ def check_files(paths: set[str], modules: set[str], merge: bool) -> None:
 
     controls = bool(modules.intersection(("led", "fan", "cpufreq")))
     storage = "extended_storage" in modules
+    daemon = "fan" in modules and "pwm" not in modules and not legacy_gpio
+    service("fanctld", "95", daemon)
+    expect("sbin/fanctld", daemon)
+    expect("bin/fanctl", daemon)
+    expect("etc/config/fanctld", daemon)
     service("nbg7815", "98", controls)
     service("nbg7815-storage", "12", storage)
     service("nbg7815-wifi", "09", "wifi160" in modules)
@@ -83,7 +88,7 @@ def verify(directory: Path, revision: str) -> None:
     if revision and report[report.index(". revision") + 1] != revision:
         raise ValueError("Artifact source revision does not match workflow")
     modules = set(report[0].split(": ", 1)[1].split())
-    merge = "sfdisk" in next(line for line in report if line.startswith("Dependencies:")).split()
+    dependencies = next(line for line in report if line.startswith("Dependencies:")).split()
     if "-standard-" in directory.name and "extended_storage" in modules:
         raise ValueError("Storage enabled in standard artifact")
     if "-auto-extroot-" in directory.name and "extended_storage" not in modules:
@@ -110,7 +115,7 @@ def verify(directory: Path, revision: str) -> None:
         squashfs.write_bytes(archive.extractfile(root).read())
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
-        check_files(paths, modules, merge)
+        check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies)
         print(f"{directory.name} OK | kernel {kernel.size} bytes | root {root.size} bytes | "
               f"remaining {(60 * MIB - root.size) / MIB:.2f} MiB in rootfs slot")
 
