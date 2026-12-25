@@ -379,3 +379,19 @@ index 618ae53957d5af..250b078dbf90f9 100644
 +endef
 +
 +$(eval $(call KernelPackage,leds-lp5569))
+
+--- a/package/base-files/files/etc/diag.sh
++++ b/package/base-files/files/etc/diag.sh
+@@ -48,5 +48,12 @@
+ }
+ 
+ set_state() {
++	case "$1" in
++		preinit|preinit_regular|failsafe|upgrade)
++			if [ -x /usr/libexec/nbg7815-panel ] && [ "$(board_name)" = zyxel,nbg7815 ]; then
++				/usr/libexec/nbg7815-panel "$1" && return 0
++			fi
++			;;
++	esac
+ 	[ -n "$boot" -o -n "$failsafe" -o -n "$running" -o -n "$upgrade" ] && set_led_state "$1"
+ }

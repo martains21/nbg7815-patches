@@ -20,7 +20,7 @@ class ModulesTest(unittest.TestCase):
         workspace = TemporaryDirectory()
         self.addCleanup(workspace.cleanup)
         self.root = Path(workspace.name)
-        for name in (PROFILE, DTS, LEDS):
+        for name in (PROFILE, DTS, LEDS, "package/base-files/files/etc/diag.sh"):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(Path("openwrt") / name, dest)
@@ -32,7 +32,7 @@ class ModulesTest(unittest.TestCase):
             for modules in combinations(modules_available, size):
                 with self.subTest(modules=modules):
                     root = self.root / str(modules)
-                    for name in (PROFILE, DTS, LEDS):
+                    for name in (PROFILE, DTS, LEDS, "package/base-files/files/etc/diag.sh"):
                         (root / name).parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(self.root / name, root / name)
                     apply_modules(root, list(modules), True)

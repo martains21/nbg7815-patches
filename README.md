@@ -39,13 +39,43 @@ For example, to change settings over SSH without rebooting:
 
 ```sh
 uci set nbg7815.fan.profile='performance'
+uci set nbg7815.bar.mode='manual'
 uci set nbg7815.bar.color='cyan'
 uci set nbg7815.bar.brightness='20'
 uci commit nbg7815
 /etc/init.d/nbg7815 reload
 ```
 
-All nine groups share a color (blue, green, red, purple, cyan or white) and brightness from 0 to 100. Zero turns them off. Choose `system` to stop applying custom colors when using standard OpenWrt LED rules. The last color remains until the next LED rule runs.
+### Front panel
+
+On a clean install automatic mode drives all nine groups at 25% brightness. In LuCI, open **System → Armor G5 hardware → Front panel**. The Status colors tab lets you change color, brightness and on/off duration for each event. Brightness zero disables the light. Leave an event's brightness empty to inherit the day level.
+
+| Event | Color | On / off |
+| --- | --- | --- |
+| OpenWrt preinit | Blue | 400 ms |
+| Normal | Blue | Steady |
+| Offline | Orange | Steady |
+| Firmware upgrade | Purple | 200 ms |
+| Hardware error | Red | Steady |
+| Failsafe | Red | 100 ms |
+| Overheating | Orange | 250 ms |
+
+Night mode uses the router's local clock. The default is off at 23:00 and back on at 07:00. Set the time zone and ensure clock synchronization. The interval includes the start and excludes the end. Equal start and end disable dimming. Errors, overheating and upgrades use day brightness at night unless you disable their exceptions. The early startup and failsafe hooks run before the writable configuration and clock are available. They use image defaults if the LP5569 driver can be loaded. Power-on and the bootloader are outside OpenWrt control.
+
+Automatic mode checks the CPU cluster every five seconds between probes. Overheating starts at 90 °C and clears at 85 °C. These are display thresholds only. A failed temperature read, failed cooling setup or the presence of /tmp/nbg7815-error indicates an error. Upgrade takes priority over heat, then error, then connectivity. During sysupgrade, the kernel LED timer continues after user services stop.
+
+Internet detection sends one ICMP echo to 1.1.1.1 roughly every 15 seconds, falling back to 9.9.9.9 and 2606:4700:4700::1111 on failure. Two failed rounds indicate offline, one success restores normal. Disable **Check Internet access** if ICMP is filtered or outbound checks are unwanted. This tests reachability, not DNS or application availability.
+
+Static mode applies the chosen color and schedule. System mode returns control to OpenWrt LED rules. Boot, failsafe and upgrade are separate system events. Saved configurations without a mode retain their previous static color. To enable automatic mode after an upgrade:
+
+```sh
+uci set nbg7815.bar.mode='auto'
+uci set nbg7815.bar.night='1'
+uci commit nbg7815
+/etc/init.d/nbg7815 reload
+```
+
+Check the last requested state with `nbg7815-diag`. A successful command does not confirm visible light.
 
 ## Initial wireless setup
 

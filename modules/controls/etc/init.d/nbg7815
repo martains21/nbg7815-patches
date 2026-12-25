@@ -35,59 +35,31 @@ apply_cooling() {
 	return 1
 }
 
-# The LP5569 driver can enumerate RGB channels in a different order per LED.
-apply_group() {
-	local led="$1" channels channel intensity="" value max
-	read -r max < "$led/max_brightness" || return 1
-	read -r channels < "$led/multi_index" || return 1
-	for channel in $channels; do
-		case "$color:$channel" in
-			white:*|red:red|blue:blue|green:green|purple:red|purple:blue|cyan:green|cyan:blue) value=$max ;;
-			*) value=0 ;;
-		esac
-		intensity="${intensity:+$intensity }$value"
-	done
-	printf '%s\n' "$intensity" > "$led/multi_intensity" || return 1
-	printf '%s\n' "$((max * brightness / 100))" > "$led/brightness"
-}
-
-# Zero brightness turns the panel off without altering the selected color.
-apply_rgb() {
-	local color brightness led found=0
-	config_get color bar color blue
-	config_get brightness bar brightness 25
-	case "$color" in
-		system) return 0 ;;
-		blue|green|red|purple|cyan|white) ;;
-		*) echo "Unknown NBG7815 LED color" >&2; return 1 ;;
-	esac
-	case "$brightness" in
-		[0-9]|[1-9][0-9]|100) ;;
-		*) echo "Brightness must be an integer from 0 to 100" >&2; return 1 ;;
-	esac
-	for led in /sys/class/leds/nbg7815:led[1-9]; do
-		[ -e "$led/multi_intensity" ] || continue
-		apply_group "$led" || return 1
-		found=1
-	done
-	[ "$found" = 1 ] || { echo "NBG7815 RGB panel not detected" >&2; return 1; }
-}
-
 start_service() {
 	local result=0
 	[ "$(board_name)" = zyxel,nbg7815 ] || return 0
 	config_load nbg7815 || return 1
 	if [ "$(config_get fan TYPE)" = cooling ]; then
-		apply_cooling || result=1
+		if apply_cooling; then
+			rm -f /tmp/nbg7815-fan-error
+		else
+			touch /tmp/nbg7815-fan-error
+			result=1
+		fi
 	fi
-	if [ "$(config_get bar TYPE)" = rgb ]; then
-		apply_rgb || result=1
+	if [ -x /usr/libexec/nbg7815-panel ] && [ "$(config_get bar TYPE)" = rgb ]; then
+		if [ "$(config_get bar mode)" = system ] || [ "$(config_get bar color)" = system ]; then
+			/usr/libexec/nbg7815-panel release
+			return "$result"
+		fi
+		procd_open_instance panel
+		procd_set_param command /usr/libexec/nbg7815-panel watch
+		procd_set_param file /etc/config/nbg7815
+		procd_set_param respawn
+		procd_set_param stderr 1
+		procd_close_instance
 	fi
 	return "$result"
-}
-
-reload_service() {
-	start_service
 }
 
 service_triggers() {

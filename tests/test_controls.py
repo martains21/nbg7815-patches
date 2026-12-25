@@ -33,7 +33,8 @@ class ControlsTest(unittest.TestCase):
     def reload(self, profile: str, brightness: str = "25") -> int:
         """Apply UCI values via the reload entrypoint and return the exit code."""
         service = Path("modules/controls/etc/init.d/nbg7815").read_text()
-        script = service.replace("/sys/class/", "./") + """
+        panel = Path("modules/led/usr/libexec/nbg7815-panel").read_text().split('main "$@"')[0]
+        script = (service + panel).replace("/sys/class/", "./").replace("/tmp/nbg7815-", "./nbg7815-") + """
 . "$1"
 board_name() { echo zyxel,nbg7815; }
 config_load() {
@@ -45,7 +46,8 @@ config_load() {
 }
 TEST_PROFILE=$2
 TEST_BRIGHTNESS=$3
-reload_service
+start_service || exit 1
+load_settings && render manual
 """
         functions = Path("openwrt/package/base-files/files/lib/functions.sh").resolve()
         result = subprocess.run(["bash", "-c", script, "test", functions, profile, brightness],

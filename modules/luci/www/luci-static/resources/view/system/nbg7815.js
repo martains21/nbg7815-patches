@@ -23,19 +23,84 @@ return view.extend({
 
 		if (uci.get('nbg7815', 'bar')) {
 			const bar = map.section(form.NamedSection, 'bar', 'rgb', _('Front panel'));
-			const color = bar.option(form.ListValue, 'color', _('Color'));
-			color.value('blue', _('Blue'));
-			color.value('green', _('Green'));
-			color.value('red', _('Red'));
-			color.value('purple', _('Purple'));
-			color.value('cyan', _('Cyan'));
-			color.value('white', _('White'));
-			color.value('system', _('Leave control to System → LED Configuration'));
-			color.rmempty = false;
-			const brightness = bar.option(form.Value, 'brightness', _('Brightness (%)'),
-				_('Set to 0 to turn the panel off. In system mode the panel keeps its state until another LED rule applies.'));
-			brightness.datatype = 'range(0,100)';
+			bar.tab('status', _('Mode'));
+			bar.tab('night', _('Night schedule'));
+			bar.tab('events', _('Status colors'));
+
+			const mode = bar.taboption('status', form.ListValue, 'mode', _('Mode'));
+			mode.value('auto', _('Automatic'));
+			mode.value('manual', _('Static color'));
+			mode.value('system', _('System LED rules'));
+			mode.default = 'manual';
+			mode.rmempty = false;
+
+			const colors = [
+				['blue', _('Blue')], ['green', _('Green')], ['red', _('Red')],
+				['purple', _('Purple')], ['cyan', _('Cyan')], ['white', _('White')],
+				['orange', _('Orange')]
+			];
+			const color = bar.taboption('status', form.ListValue, 'color', _('Static color'));
+			for (const [key, title] of colors) color.value(key, title);
+			color.default = 'blue';
+			color.depends('mode', 'manual');
+
+			const brightness = bar.taboption('status', form.Value, 'brightness', _('Day brightness (%)'),
+				_('Use 0 for off. Status overrides take precedence.'));
+			brightness.datatype = 'and(uinteger,range(0,100))';
+			brightness.default = '25';
 			brightness.rmempty = false;
+			const probe = bar.taboption('status', form.Flag, 'probe', _('Check Internet access'),
+				_('Pings 1.1.1.1, then 9.9.9.9 and 2606:4700:4700::1111 on failure. Two missed rounds indicate offline. Disable if ICMP is blocked.'));
+			probe.default = '1';
+			probe.rmempty = false;
+			probe.depends('mode', 'auto');
+			probe.retain = true;
+
+			const night = bar.taboption('night', form.Flag, 'night', _('Enable night schedule'),
+				_('Uses router local time. Equal start and end times disable the schedule.'));
+			night.rmempty = false;
+			for (const [key, label, initial] of [
+				['night_start', _('Start'), '23:00'], ['night_end', _('End'), '07:00']
+			]) {
+				const time = bar.taboption('night', form.Value, key, label);
+				time.default = initial;
+				time.rmempty = false;
+				time.validate = (_, value) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) || 'HH:MM';
+			}
+			const dim = bar.taboption('night', form.Value, 'night_brightness', _('Night brightness (%)'));
+			dim.datatype = 'and(uinteger,range(0,100))';
+			dim.default = '0';
+			dim.rmempty = false;
+			for (const [key, label] of [
+				['night_error', _('Show errors and failsafe at day brightness')],
+				['night_hot', _('Show overheating at day brightness')],
+				['night_upgrade', _('Show upgrades at day brightness')]
+			]) {
+				const exception = bar.taboption('night', form.Flag, key, label);
+				exception.default = '1';
+				exception.rmempty = false;
+			}
+
+			for (const [key, label, shade, delay] of [
+				['boot', _('Startup'), 'blue', '400'],
+				['normal', _('Online'), 'blue', '0'],
+				['offline', _('Offline'), 'orange', '0'],
+				['upgrade', _('Firmware upgrade'), 'purple', '200'],
+				['error', _('Hardware error'), 'red', '0'],
+				['failsafe', _('Failsafe'), 'red', '100'],
+				['hot', _('Overheating'), 'orange', '250']
+			]) {
+				const tint = bar.taboption('events', form.ListValue, key + '_color', label);
+				for (const [name, title] of colors) tint.value(name, title);
+				tint.default = shade;
+				const level = bar.taboption('events', form.Value, key + '_brightness', _('Brightness (%)'));
+				level.datatype = 'and(uinteger,range(0,100))';
+				level.placeholder = _('Day brightness');
+				const blink = bar.taboption('events', form.ListValue, key + '_blink', _('On / off duration'));
+				blink.value('0', _('Steady'));
+				for (const ms of [100, 200, 250, 400, 500, 1000]) blink.value(String(ms), ms + ' ms');
+				blink.default = delay;
+			}
 		}
 
 		return map.render();

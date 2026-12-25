@@ -82,7 +82,7 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
             continue
         if name in ("led", "fan", "thermal", "open_wifi"):
             parts.append((PATCHES / f"{name}.patch").read_text())
-        if name not in ("led", "fan", "thermal"):
+        if name not in ("fan", "thermal"):
             parts.append(module_files(name, country=country))
     packages = required_packages(modules)
     if packages:

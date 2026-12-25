@@ -1,0 +1,186 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Match the kernel's channel order. A timer trigger survives userspace shutdown.
+set_group() {
+	local led="$1" max channels channel value values="" level
+	read -r max < "$led/max_brightness" || return 1
+	read -r channels < "$led/multi_index" || return 1
+	for channel in $channels; do
+		case "$color:$channel" in
+			orange:green) value=$((max / 3)) ;;
+			orange:red|white:*|red:red|blue:blue|green:green|purple:red|purple:blue|cyan:green|cyan:blue) value=$max ;;
+			*) value=0 ;;
+		esac
+		values="${values:+$values }$value"
+	done
+	level=$((max * brightness / 100))
+	printf 'none\n' > "$led/trigger" || return 1
+	printf '%s\n' "$values" > "$led/multi_intensity" || return 1
+	printf '%s\n' "$level" > "$led/brightness" || return 1
+	if [ "$blink" -gt 0 ] && [ "$level" -gt 0 ]; then
+		printf 'timer\n' > "$led/trigger" || return 1
+		printf '%s\n' "$blink" > "$led/delay_on" || return 1
+		printf '%s\n' "$blink" > "$led/delay_off" || return 1
+	fi
+}
+
+valid_time() {
+	case "$1" in
+		[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# Use local HH:MM and a half-open interval. Equal endpoints disable the schedule.
+is_night() {
+	local start end now
+	[ "$night" = 1 ] || return 1
+	valid_time "$night_start" && valid_time "$night_end" && valid_time "$1" || return 1
+	start=${night_start%:*}${night_start#*:}
+	end=${night_end%:*}${night_end#*:}
+	now=${1%:*}${1#*:}
+	if [ "$start" -gt "$end" ]; then
+		[ "$now" -ge "$start" ] || [ "$now" -lt "$end" ]
+	else
+		[ "$now" -ge "$start" ] && [ "$now" -lt "$end" ]
+	fi
+}
+
+# Translate an event and local time into a color, brightness and half-period in ms.
+choose_style() {
+	local event="$1" alert=0
+	brightness=$day_brightness
+	blink=0
+	case "$event" in
+		boot) color=blue; blink=400 ;;
+		normal) color=blue ;;
+		offline) color=orange ;;
+		upgrade) color=purple; blink=200; alert=$night_upgrade ;;
+		error) color=red; alert=$night_error ;;
+		failsafe) color=red; blink=100; alert=$night_error ;;
+		hot) color=orange; blink=250; alert=$night_hot ;;
+		manual) color=$manual_color ;;
+		*) return 1 ;;
+	esac
+	if [ "$event" != manual ]; then
+		config_get color bar "${event}_color" "$color"
+		config_get brightness bar "${event}_brightness" "$brightness"
+		config_get blink bar "${event}_blink" "$blink"
+	fi
+	case "$blink" in 0|100|200|250|400|500|1000) ;; *) return 1 ;; esac
+	if [ "$alert" != 1 ] && is_night "$2"; then
+		brightness=$night_brightness
+	fi
+	case "$color" in blue|green|red|purple|cyan|orange|white) ;; *) return 1 ;; esac
+	case "$brightness" in [0-9]|[1-9][0-9]|100) ;; *) return 1 ;; esac
+}
+
+# Cache only successful writes. Never race an upgrade with a connectivity update.
+render() {
+	local event="$1" led count=0 key
+	choose_style "$event" "$(date +%H:%M)" || return 1
+	key="$event/$color/$brightness/$blink"
+	[ "$key" != "$previous" ] || return 0
+	for led in /sys/class/leds/nbg7815:led[1-9]; do
+		[ -e "$led/multi_intensity" ] || continue
+		[ "$event" = upgrade ] || [ ! -e /tmp/nbg7815-upgrade ] || return 0
+		set_group "$led" || return 1
+		count=$((count + 1))
+	done
+	[ "$count" -gt 0 ] || return 1
+	if [ "$count" = 9 ]; then previous="$key"; fi
+	printf '%s\n' "$key" > /tmp/nbg7815-panel
+}
+
+load_settings() {
+	config_load nbg7815 || return 1
+	# Preserve static color choices from builds that predate automatic mode.
+	config_get mode bar mode manual
+	config_get manual_color bar color blue
+	config_get day_brightness bar brightness 25
+	config_get_bool night bar night 0
+	config_get night_start bar night_start 23:00
+	config_get night_end bar night_end 07:00
+	config_get night_brightness bar night_brightness 0
+	config_get_bool night_error bar night_error 1
+	config_get_bool night_hot bar night_hot 1
+	config_get_bool night_upgrade bar night_upgrade 1
+	config_get_bool probe bar probe 1
+	return 0
+}
+
+# Latch overheating at 90 C and clear it at 85 C to avoid rapid transitions.
+read_heat() {
+	local zone type temp
+	for zone in /sys/class/thermal/thermal_zone*; do
+		[ -r "$zone/type" ] || continue
+		read -r type < "$zone/type" || continue
+		[ "$type" = cluster-thermal ] || continue
+		read -r temp < "$zone/temp" || return 1
+		case "$temp" in ''|*[!0-9]*) return 1 ;; esac
+		if [ "$temp" -ge 90000 ]; then
+			hot=1
+		elif [ "$temp" -le 85000 ]; then
+			hot=0
+		fi
+		return 0
+	done
+	return 1
+}
+
+reachable() {
+	ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 ||
+		ping -c 1 -W 2 9.9.9.9 >/dev/null 2>&1 ||
+		ping6 -c 1 -W 2 2606:4700:4700::1111 >/dev/null 2>&1
+}
+
+# Check connectivity every third cycle. Ignore a single missed probe round.
+update_state() {
+	if [ -e /tmp/nbg7815-upgrade ]; then
+		return 0
+	elif [ "$mode" = manual ]; then
+		render manual
+	elif ! read_heat; then
+		render error
+	elif [ "$hot" = 1 ]; then
+		render hot
+	elif [ -e /tmp/nbg7815-fan-error ] || [ -e /tmp/nbg7815-error ]; then
+		render error
+	else
+		if [ "$probe" = 1 ] && [ "$ticks" = 0 ]; then
+			if reachable; then misses=0; else misses=$((misses + 1)); fi
+		fi
+		ticks=$(((ticks + 1) % 3))
+		if [ "$misses" -ge 2 ]; then render offline; else render normal; fi
+	fi
+}
+
+main() {
+	. /lib/functions.sh
+	[ "$(board_name)" = zyxel,nbg7815 ] || return 1
+	load_settings || return 1
+	case "$1" in
+		upgrade)
+			touch /tmp/nbg7815-upgrade
+			render upgrade ;;
+		preinit|preinit_regular|failsafe)
+			modprobe leds-lp5569 2>/dev/null || :
+			# The writable configuration and local clock are unavailable in preinit.
+			night=0
+			if [ "$1" = failsafe ]; then render failsafe; else render boot; fi ;;
+		release)
+			day_brightness=0 night=0 manual_color=blue
+			render manual
+			/etc/init.d/led start ;;
+		watch)
+			misses=0 ticks=0 hot=0
+			while :; do
+				update_state
+				sleep 5
+			done ;;
+		*) return 1 ;;
+	esac
+}
+
+main "$@"
