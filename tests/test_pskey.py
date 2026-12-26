@@ -1,6 +1,11 @@
 """Exercise Bluetooth key selection without opening a UART or partition."""
 
+import hashlib
+import os
 from pathlib import Path
+from unittest.mock import patch
+
+from scripts.configure import install_pskeys, STOCK_PSR
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -26,3 +31,32 @@ copy_stock_psr
                 (root / "attempted").unlink(missing_ok=True)
                 subprocess.run(["sh", "-c", script], cwd=root, check=True)
                 self.assertEqual((root / "attempted").exists(), expected)
+
+    @patch.dict(os.environ, {"BLUETOOTH": "true"}, clear=True)
+    def test_private_embedding(self) -> None:
+        """Reject incomplete, altered or public inputs and copy only the verified pair."""
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            service = root / "target/linux/qualcommax/ipq807x/base-files/etc/init.d/nbg7815-bluetooth"
+            service.parent.mkdir(parents=True)
+            service.touch()
+            target = root / "files/etc/bluetooth"
+            data = b"&1234 = 0000\n"
+            fixture = tuple((name, hashlib.sha256(data).hexdigest()) for name, _ in STOCK_PSR)
+            with patch("scripts.configure.STOCK_PSR", fixture):
+                (root / fixture[0][0]).write_bytes(data)
+                with self.assertRaisesRegex(ValueError, "regular file"):
+                    install_pskeys(root, root)
+                second = root / fixture[1][0]
+                second.write_bytes(b"bad")
+                with self.assertRaisesRegex(ValueError, "checksum"):
+                    install_pskeys(root, root)
+                second.write_bytes(data)
+                for key, value in (("GITHUB_ACTIONS", "true"), ("BLUETOOTH", "false")):
+                    with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
+                        install_pskeys(root, root)
+                self.assertFalse(target.exists())
+                install_pskeys(root, root)
+                self.assertEqual(sorted(target.iterdir()), sorted(target / name for name, _ in fixture))
+                with self.assertRaisesRegex(ValueError, "already exists"):
+                    install_pskeys(root, root)

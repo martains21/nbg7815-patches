@@ -137,7 +137,7 @@ Sources by André Valentin and Semih Baskan in ddimension/openwrt
 [radio layout](https://github.com/ddimension/openwrt/commit/b75b50b),
 [BCSP loader](https://github.com/ddimension/openwrt/commit/1513f99),
 [stock PSKEY extraction](https://github.com/ddimension/openwrt/commit/ed2428c).
-No stock PSKEYs or alternate board binaries are bundled in this repository.
+No stock PSKEYs or alternate board binaries are bundled in this repository. For private Linux builds only, set `LOCAL_PSKEY=true` to validate and embed the pair from `personal/stock-pskey/`. [Local build and SSH installation](docs/build.ru.md#bluetooth-без-заводского-слота).
 
 ## Read-only diagnostics
 

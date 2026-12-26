@@ -1,3 +1,7 @@
+# 0.7.0 (experimental)
+
+* Support local-only embedding of a verified CSR8811 PSR pair without an inactive OEM slot. Document SSH installation for public builds.
+
 # 0.6.1 (experimental)
 
 * Initialize a freshly formatted merged p10 without rewriting GPT or resizing ext4.

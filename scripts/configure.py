@@ -1,5 +1,6 @@
 """Generate and validate the optional OpenWrt build settings."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,41 @@ def settings() -> list[str]:
     return options
 
 
+# SHA-256 of both matching NBG7815 factory slots. No vendor payload in Git.
+STOCK_PSR = (
+    ("csr8x11-a12-bt4.2-patch.psr", "7c97d916ea70f61009d717901dadccf7c5af41cd584a9d1e8d03c0336175f985"),
+    ("csr8x11-coex.psr", "18cba50f8b80999aca05dae916696a13bed244a8b3acd74bf67ee232e44b22f9"),
+)
+
+
+def install_pskeys(root: Path, source: Path) -> None:
+    """Validate both local factory files before writing either to a fresh image tree."""
+    if os.getenv("GITHUB_ACTIONS"):
+        raise ValueError("LOCAL_PSKEY is restricted to local builds")
+    service = root / "target/linux/qualcommax/ipq807x/base-files/etc/init.d/nbg7815-bluetooth"
+    if not enabled("BLUETOOTH") or not service.is_file():
+        raise ValueError("LOCAL_PSKEY requires the NBG7815 BLUETOOTH module")
+    target = root / "files/etc/bluetooth"
+    if target.is_symlink() or target.parent.is_symlink():
+        raise ValueError("LOCAL_PSKEY requires a regular destination directory")
+    verified = []
+    for name, digest in STOCK_PSR:
+        path = source / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"LOCAL_PSKEY requires a regular file at {path}")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"Unexpected NBG7815 PSR checksum for {name}")
+        output = target / name
+        if output.is_symlink() or output.exists():
+            raise ValueError(f"LOCAL_PSKEY destination already exists: {output}")
+        verified.append((output, data))
+    target.mkdir(parents=True, exist_ok=True)
+    for output, data in verified:
+        with output.open("xb") as file:
+            file.write(data)
+
+
 def configure(root: Path) -> None:
     """Append optional settings and install personal files only on local builds."""
     options = settings()
@@ -37,6 +73,8 @@ def configure(root: Path) -> None:
         if os.getenv("GITHUB_ACTIONS"):
             raise ValueError("PERSONAL is restricted to local builds")
         shutil.copytree("personal/files", root / "files", symlinks=True, dirs_exist_ok=True)
+    if enabled("LOCAL_PSKEY"):
+        install_pskeys(root, Path("personal/stock-pskey"))
     with (root / ".config").open("a") as config:
         for option in options:
             print(option, file=config)
