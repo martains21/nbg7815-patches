@@ -82,6 +82,8 @@ class PartitionTest(unittest.TestCase):
 fail() { echo "$*" >&2; exit 1; }
 g5_check_idle() { :; }
 check_target() { :; }
+check_layout() { :; }
+dev=/dev/mmcblk0p11
 blkid() { echo p10-id; }
 e2fsck() { :; }
 tune2fs() { :; }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Opt-in only. Never partition, format or erase an existing filesystem.
+# Opt-in only. Only the verified factory path may change GPT. Never format a volume.
 set -eu
 
 fail() {
@@ -120,7 +120,12 @@ check_layout() {
 		[ ! -L "$tmp/$name" ] || fail "Reserved symlink: $name"
 	done
 	if [ "$merged" = 1 ]; then
-		[ -d "$tmp/upper" ] && [ -d "$tmp/work" ] || fail "Missing legacy overlay"
+		if [ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ]; then
+			[ ! -e /overlay/.g5-resize ] || fail "Incomplete factory migration"
+			check_empty
+			return
+		fi
+		[ -d "$tmp/upper" ] && [ -d "$tmp/work" ] || fail "Incomplete overlay"
 		for name in .extroot-default .extroot-uuid; do
 			[ ! -e "$tmp/etc/$name" ] && [ ! -L "$tmp/etc/$name" ] || fail "Existing extroot marker"
 		done
@@ -149,7 +154,7 @@ prepare_overlay() {
 		uci -c "$stage/upper/etc/config" commit fstab
 	fi
 	sync
-	if [ "$merged" = 1 ] || [ -f "$tmp/.g5-owner" ]; then
+	if [ -d "$tmp/upper" ]; then
 		previous="$tmp/.g5-retired"
 		mkdir -m 700 "$previous"
 		mv "$tmp/upper" "$tmp/work" "$previous/"
@@ -226,6 +231,8 @@ fi
 umount "$tmp"
 mounted=0
 if [ "$mode" = auto ] && [ -f /overlay/.g5-resize ]; then
+	# resize2fs needs a recorded full check, which e2fsck -n cannot provide.
+	e2fsck -fp "$dev" || [ "$?" = 1 ] || fail "Pre-resize check failed"
 	resize2fs "$dev"
 	e2fsck -fn "$dev"
 fi

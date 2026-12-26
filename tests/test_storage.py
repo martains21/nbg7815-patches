@@ -135,7 +135,13 @@ blkid() {
     esac
 }
 uci() { echo "$*" >> commands; [ "$*" != "-q get fstab.g5ext" ]; }
-e2fsck() { [ "$scenario" != dirty ]; }
+e2fsck() {
+    if [ "$1" = -fp ]; then
+        echo precheck >> commands
+        [ "$scenario" != uncorrected ] || return 4
+    fi
+    [ "$scenario" != dirty ]
+}
 resize2fs() { echo resize >> commands; }
 mount() { echo "$*" >> commands; }
 umount() { :; }
@@ -153,11 +159,11 @@ sync() { :; }
         (self.volume / "upper").mkdir()
         (self.volume / "work").mkdir()
 
-    def finalize(self, scenario: str = "normal") -> int:
+    def finalize(self, scenario: str = "normal", partition: int = 11) -> int:
         """Run the actual cleanup against the temporary volume only."""
         service = Path("modules/storage/etc/init.d/nbg7815-finalize").read_text()
         service = service.replace("/overlay", "./volume").replace("/proc/", "./proc/").replace("/tmp/", "./tmp/")
-        self.write("proc/mounts", "/dev/mmcblk0p11 ./volume ext4 rw,noatime 0 0\n"
+        self.write("proc/mounts", f"/dev/mmcblk0p{partition} ./volume ext4 rw,noatime 0 0\n"
                    "overlayfs / overlay rw,noatime,lowerdir=/,upperdir=./volume/upper,workdir=./volume/work 0 0")
         service += """
 board_name() { echo zyxel,nbg7815; }
@@ -250,6 +256,55 @@ boot 0
         self.write("volume/upper/old", "keep")
         (self.volume / "work").mkdir()
         (self.volume / "etc").mkdir()
+
+    def empty_p10(self) -> None:
+        """Model the freshly formatted overlay left by the old firmware."""
+        self.merged_layout()
+        (self.volume / "upper/old").unlink()
+        (self.volume / "oem").unlink()
+        for name in ("upper", "work", "etc"):
+            (self.volume / name).rmdir()
+        (self.volume / "lost+found").mkdir()
+
+    def test_clean_and_two_updates(self) -> None:
+        """Bootstrap p10 once, then rotate twice without resizing or losing data."""
+        self.empty_p10()
+        result = self.migrate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.volume / ".g5-retired").exists())
+        self.assertTrue((self.volume / "work").is_dir())
+        self.write("volume/g5-data/file", "keep")
+        for version in ("second", "third"):
+            self.write("proc/mounts", "/dev/loop0 /overlay ext4 rw,noatime 0 0")
+            self.write("overlay/upper/settings", version)
+            result = self.migrate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((self.volume / ".g5-retired/ready").is_file())
+            self.assertEqual(self.finalize(partition=10), 0)
+            self.assertFalse((self.volume / ".g5-retired").exists())
+            self.assertEqual((self.volume / "upper/settings").read_text().strip(), version)
+            self.assertEqual((self.volume / "g5-data/file").read_text().strip(), "keep")
+        self.assertNotRegex((self.root / "commands").read_text(), "resize|precheck")
+
+    def test_unrecognized_p10(self) -> None:
+        """Reject unknown files, incomplete migrations and half-created overlays."""
+        self.empty_p10()
+        for name in (".unknown", "user", "upper", "work", ".g5-stage"):
+            entry = self.volume / name
+            entry.mkdir()
+            self.assertNotEqual(self.migrate().returncode, 0)
+            entry.rmdir()
+        self.write("overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
+        self.assertNotEqual(self.migrate().returncode, 0)
+        self.assertNotIn("commit fstab", (self.root / "commands").read_text())
+
+    def test_resize_check_failure(self) -> None:
+        """Keep the recovery marker when the forced check fails."""
+        self.merged_layout()
+        self.write("overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
+        self.assertNotEqual(self.migrate("uncorrected").returncode, 0)
+        self.assertTrue((self.root / "overlay/.g5-resize").exists())
+        self.assertNotIn("resize", (self.root / "commands").read_text())
 
     def test_resume(self) -> None:
         """Only resize after reboot into the expected GPT and filesystem UUID."""

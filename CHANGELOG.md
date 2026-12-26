@@ -1,3 +1,9 @@
+# 0.6.1 (experimental)
+
+* Initialize a freshly formatted merged p10 without rewriting GPT or resizing ext4.
+* Recheck factory p11 after journal replay and force an offline ext4 check before growing p10.
+* Test two consecutive p10 upgrades and interrupted migration guards.
+
 # 0.6.0 (experimental)
 
 * Balanced by default, three multi-sensor profiles, individual start/stop settings, minimum run time and sensor fault handling.

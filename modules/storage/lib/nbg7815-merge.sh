@@ -62,7 +62,7 @@ g5_save_factory() (
 )
 
 g5_merge_factory() {
-	local disk=/dev/mmcblk0 plan old_uuid="$uuid" path
+	local disk=/dev/mmcblk0 plan old_uuid="$uuid" source="$dev" path
 	[ "$(cat /sys/block/mmcblk0/size)" = 7405568 ] || fail "Unexpected eMMC size"
 	g5_check_idle
 	dev=/dev/mmcblk0p10
@@ -87,6 +87,14 @@ g5_merge_factory() {
 	grep -Fxq 'last-lba: 7405534' "$plan/before" || fail "Unexpected GPT limits"
 	g5_plan_gpt "$disk" < "$plan/before" > "$plan/after"
 	g5_write_gpt --no-act "$disk" < "$plan/after"
+	# The initial noload probe can hide committed journal entries. Replay only
+	# after confirming the factory pair, then recheck the view we will copy.
+	umount "$tmp"
+	mounted=0
+	mount -t ext4 -o ro,nodev,nosuid,noexec "$source" "$tmp"
+	mounted=1
+	check_layout
+	[ ! -e "$tmp/.g5-owner" ] || fail "Managed p11 after journal replay"
 	g5_save_factory "$plan/p10"
 	umount "$tmp"
 	mounted=0
