@@ -141,6 +141,8 @@ def verify(directory: Path, revision: str) -> None:
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
                     manual_bt="Bluetooth startup: manual" in report, bluez="bluez-daemon" in dependencies)
+        if "nbg7815-pair" in dependencies and "usr/libexec/rpcd/nbg7815.pair" not in paths:
+            raise ValueError("Missing BlueZ pairing agent")
         if ("usr/share/luci/menu.d/nbg7815.json" in paths and
                 "usr/lib/lua/luci/i18n/nbg7815.ru.lmo" not in paths):
             raise ValueError("Missing Armor G5 Russian translation")

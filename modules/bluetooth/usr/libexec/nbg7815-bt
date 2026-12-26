@@ -31,7 +31,7 @@ run_job() {
 		on) power_on ;;
 		off) power_off ;;
 		scan) bluetoothctl --timeout 12 scan on | grep 'Discovery started' >/dev/null ;;
-		pair) bluetoothctl --agent NoInputNoOutput --timeout 30 pair "$2" | grep -q '^Pairing successful' ;;
+		pair) /usr/libexec/rpcd/nbg7815.pair pair "$2" ;;
 		remove) bluetoothctl --timeout 8 remove "$2" | grep -q 'Device has been removed' ;;
 	esac
 }
@@ -40,6 +40,7 @@ case "$1" in
 	status)
 		if [ -d "$state/busy" ]; then
 			echo busy
+			[ ! -f "$state/busy/prompt" ] || cat "$state/busy/prompt"
 			exit 0
 		fi
 		if [ ! -d /sys/class/bluetooth/hci0 ]; then
@@ -63,6 +64,6 @@ esac
 mkdir "$state/busy" || exit 3
 rm -f "$state/error"
 (
-	trap 'rmdir "$state/busy"' EXIT
+	trap 'rm -f "$state/busy/prompt" "$state/busy/reply"; rmdir "$state/busy"' EXIT
 	run_job "$@" || echo "$1" > "$state/error"
 ) </dev/null >/dev/null 2>&1 &

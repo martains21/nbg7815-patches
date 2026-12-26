@@ -241,8 +241,8 @@ msgstr "Не удалось выключить Bluetooth."
 msgid "Discovery failed. Check the adapter and try again."
 msgstr "Ошибка поиска. Проверьте адаптер и повторите попытку."
 
-msgid "Pairing failed. Check pairing mode. For PIN or passkey prompts use bluetoothctl over SSH."
-msgstr "Ошибка сопряжения. Проверьте режим сопряжения устройства. Для ввода PIN или сверки кода используйте bluetoothctl по SSH."
+msgid "Pairing failed or cancelled. Check pairing mode and try again."
+msgstr "Сопряжение не удалось или отменено. Проверьте режим сопряжения и повторите попытку."
 
 msgid "Could not forget the device."
 msgstr "Не удалось удалить сопряжение."
@@ -259,8 +259,8 @@ msgstr "Выключить Bluetooth"
 msgid "Scan for 12 seconds"
 msgstr "Поиск в течение 12 секунд"
 
-msgid "Known devices may be out of range. For PIN or passkey prompts use bluetoothctl over SSH."
-msgstr "Известные устройства могут быть вне зоны действия. Для ввода PIN или сверки кода используйте bluetoothctl по SSH."
+msgid "Known devices may be out of range. Verify the device address before pairing."
+msgstr "Известные устройства могут быть вне зоны действия. Перед сопряжением проверьте адрес устройства."
 
 msgid "No devices found."
 msgstr "Устройства не найдены."
@@ -279,3 +279,30 @@ msgstr "Обновить"
 
 msgid "Bluetooth unavailable or access denied."
 msgstr "Bluetooth недоступен или нет прав доступа."
+
+msgid "Enter the device PIN (1–16 digits)"
+msgstr "Введите PIN устройства (от 1 до 16 цифр)"
+
+msgid "Enter the passkey shown on the device (up to 6 digits)"
+msgstr "Введите код с экрана устройства (до 6 цифр)"
+
+msgid "Do the codes match on both devices?"
+msgstr "Коды на обоих устройствах совпадают?"
+
+msgid "Allow pairing with this device?"
+msgstr "Разрешить сопряжение с этим устройством?"
+
+msgid "Type this code on the other device and press Enter."
+msgstr "Наберите этот код на другом устройстве и нажмите Enter."
+
+msgid "Pairing request expired or unavailable."
+msgstr "Время ожидания истекло или запрос сопряжения недоступен."
+
+msgid "Codes match"
+msgstr "Коды совпадают"
+
+msgid "Confirm pairing"
+msgstr "Подтвердить сопряжение"
+
+msgid "Cancel pairing"
+msgstr "Отменить сопряжение"

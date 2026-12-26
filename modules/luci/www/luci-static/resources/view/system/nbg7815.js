@@ -4,6 +4,7 @@
 'require uci';
 'require fs';
 'require poll';
+'require rpc';
 
 function showCooling(panel, text) {
 	const [header, ...rows] = text.trim().split('\n');
@@ -81,7 +82,7 @@ function bluetoothPanel() {
 		on: _('Could not start Bluetooth. Check the system log.'),
 		off: _('Could not stop Bluetooth.'),
 		scan: _('Discovery failed. Check the adapter and try again.'),
-		pair: _('Pairing failed. Check pairing mode. For PIN or passkey prompts use bluetoothctl over SSH.'),
+		pair: _('Pairing failed or cancelled. Check pairing mode and try again.'),
 		remove: _('Could not forget the device.')
 	};
 	async function command(...args) {
@@ -97,12 +98,85 @@ function bluetoothPanel() {
 		} }, label);
 	}
 
+	// Keep the input intact while polling for remote cancellation or timeout.
+	let question;
+	function showQuestion(line) {
+		const [kind, id, mac, code] = line.split(' ');
+		if (question === id) return;
+		question = id;
+		const entering = kind === 'pin' || kind === 'passkey';
+		const title = {
+			pin: _('Enter the device PIN (1–16 digits)'),
+			passkey: _('Enter the passkey shown on the device (up to 6 digits)'),
+			confirm: code ? _('Do the codes match on both devices?') : _('Allow pairing with this device?'),
+			display: _('Type this code on the other device and press Enter.')
+		}[kind];
+		const content = [E('strong', {}, mac), E('p', {}, title)];
+		if (code) content.push(E('h3', {}, code));
+		const field = E('input', { type: 'password', inputmode: 'numeric', autocomplete: 'one-time-code',
+			maxlength: kind === 'pin' ? 16 : 6, 'aria-label': title });
+		const warning = E('p', { role: 'alert' });
+		async function reply(value) {
+			if (question !== id) return;
+			question = null;
+			field.value = '';
+			body.replaceChildren(E('p', { class: 'spinning' }, _('Working…')));
+			try {
+				const send = rpc.declare({ object: 'nbg7815.pair', method: 'answer',
+					params: ['id', 'value'], reject: true });
+				const result = await send(id, value);
+				if (!result.accepted) throw new Error();
+				window.setTimeout(() => refresh(), 500);
+			} catch {
+				body.replaceChildren(E('p', {}, _('Pairing request expired or unavailable.')), button(_('Refresh'), null));
+			}
+		}
+		function submit() {
+			if (!entering) return reply('yes');
+			const valid = kind === 'pin' ? /^[0-9]{1,16}$/ : /^[0-9]{1,6}$/;
+			if (!valid.test(field.value)) {
+				warning.textContent = title;
+				return;
+			}
+			reply(field.value);
+		}
+		if (entering) {
+			field.addEventListener('keydown', event => {
+				if (event.key === 'Enter') { event.preventDefault(); submit(); }
+			});
+			content.push(field, warning);
+		}
+		if (kind !== 'display')
+			content.push(E('button', { type: 'button', class: 'btn cbi-button-positive', click: submit },
+				kind === 'confirm' && code ? _('Codes match') : _('Confirm pairing')));
+		content.push(E('button', { type: 'button', class: 'btn', click: () => reply('cancel') }, _('Cancel pairing')));
+		body.replaceChildren(...content);
+		if (entering) field.focus();
+		async function monitor() {
+			if (question !== id) return;
+			try {
+				const status = await command('status');
+				if (question !== id) return;
+				if (status.trim() === 'busy\n' + line) {
+					window.setTimeout(monitor, 1200);
+					return;
+				}
+			} catch {
+				if (question !== id) return;
+			}
+			question = null;
+			refresh();
+		}
+		window.setTimeout(monitor, 1200);
+	}
+
 	async function refresh(action, address) {
 		body.replaceChildren(E('p', { class: 'spinning' }, _('Working…')));
 		try {
 			if (action) await command(action, ...(address ? [address] : []));
 			const [state, error] = (await command('status')).trim().split('\n');
 			if (state === 'busy') {
+				if (error) return showQuestion(error);
 				window.setTimeout(() => refresh(), 1500);
 				return;
 			}
@@ -117,7 +191,7 @@ function bluetoothPanel() {
 				const paired = bluetoothDevices(await command('paired'));
 				for (const [mac, name] of paired) all.set(mac, name);
 				content.push(E('p', { class: 'cbi-section-descr' },
-					_('Known devices may be out of range. For PIN or passkey prompts use bluetoothctl over SSH.')));
+					_('Known devices may be out of range. Verify the device address before pairing.')));
 				if (!all.size) content.push(E('p', {}, _('No devices found.')));
 				for (const [mac, name] of all) {
 					const label = E('bdi', {});

@@ -76,3 +76,53 @@ async function checkBluetooth() {
 	assert.deepEqual(commands[3], ['pair', address]);
 }
 checkBluetooth().catch(error => { console.error(error); process.exitCode = 1; });
+
+// A remote cancellation must close the prompt without submitting a partially typed PIN.
+async function checkPairingPrompt() {
+	const timers = [], replies = [];
+	let status = 'busy\npin first ' + address;
+	const exec = async () => ({ code: 0, stdout: status });
+	const rpc = { declare: options => {
+		assert.equal(options.object, 'nbg7815.pair');
+		assert.equal(options.method, 'answer');
+		return async (...args) => { replies.push(args); return { accepted: true }; };
+	} };
+	function inputElement(...args) {
+		const el = E(...args);
+		el.addEventListener = () => {};
+		el.focus = () => {};
+		return el;
+	}
+	const panel = new Function('E', '_', 'fs', 'window', 'rpc', view.split('return view.extend')[0] +
+		'return bluetoothPanel();')(inputElement, s => s, { exec }, { setTimeout: fn => timers.push(fn) }, rpc);
+	const tick = () => new Promise(resolve => setImmediate(resolve));
+	await tick();
+	const body = panel.children.at(-1);
+	const field = body.children.find(item => item.tag === 'input');
+	assert.equal(field.attrs.type, 'password');
+	field.value = '0012';
+	await timers.shift()();
+	assert.equal(field.value, '0012');
+	await body.children.find(item => item.children.includes('Confirm pairing')).attrs.click();
+	assert.deepEqual(replies, [['first', '0012']]);
+	assert.equal(field.value, '');
+	status = 'busy\nconfirm second ' + address + ' 000042';
+	await timers.shift()();
+	await timers.shift()();
+	await tick();
+	assert.ok(JSON.stringify(body.children).includes('000042'));
+	assert.equal(replies.length, 1);
+	await body.children.find(item => item.children.includes('Cancel pairing')).attrs.click();
+	assert.deepEqual(replies[1], ['second', 'cancel']);
+	status = 'busy\npasskey third ' + address;
+	await timers.shift()();
+	await timers.shift()();
+	await tick();
+	body.children.find(item => item.tag === 'input').value = '123';
+	status = 'off';
+	await timers.shift()();
+	await tick();
+	assert.ok(!body.children.some(item => item.tag === 'input'));
+	assert.equal(replies.length, 2);
+}
+checkPairingPrompt().catch(error => { console.error(error); process.exitCode = 1; });

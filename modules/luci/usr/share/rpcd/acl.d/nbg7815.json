@@ -1,6 +1,6 @@
 {
   "nbg7815": {
-    "description": "Configure Armor G5 cooling and RGB",
+    "description": "Configure Armor G5 hardware and Bluetooth pairing",
     "read": {
       "uci": ["nbg7815"],
       "ubus": { "file": ["exec"] },
@@ -8,6 +8,7 @@
     },
     "write": {
       "uci": ["nbg7815"],
+      "ubus": { "nbg7815.pair": ["answer"] },
       "file": { "/usr/libexec/nbg7815-bt": ["exec"] }
     }
   }

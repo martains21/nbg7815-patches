@@ -99,6 +99,22 @@ on:
 permissions:
   contents: read
 jobs:
+  pairing-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test BlueZ agent on a private D-Bus without hardware
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-daemon libglib2.0-dev libjson-c-dev pkg-config
+          python3 -m pip install --target "$RUNNER_TEMP/fixture" dbus-next==0.2.3
+          state=$(mktemp -d)
+          cc -Wall -Werror -DSTATE=\"$state\" modules/pair-agent/src/agent.c \
+            $(pkg-config --cflags --libs gio-2.0 json-c) -o "$RUNNER_TEMP/agent"
+          PYTHONPATH="$RUNNER_TEMP/fixture" dbus-run-session -- python3 tests/bluez_agent.py "$RUNNER_TEMP/agent" "$state"
   firmware:
     strategy:
       fail-fast: false

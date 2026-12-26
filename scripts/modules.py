@@ -40,7 +40,8 @@ def module_files(name: str, *, country: str = "PA", controls: str = "", features
     for path in sorted(directory.rglob("*")):
         if not path.is_file():
             continue
-        target = BASE_FILES / path.relative_to(directory)
+        destination = Path("package/nbg7815-pair") if name == "pair-agent" else BASE_FILES
+        target = destination / path.relative_to(directory)
         mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
         content = path.read_text()
@@ -98,6 +99,8 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
     parts = []
     if modes.intersection(("steering", "steering_off")) or "softflow" in modules:
         parts.append(module_files("netseed"))
+    if "bluetooth" in modules and "luci" in modules:
+        parts.append(module_files("pair-agent"))
     controls = control_files(modules, profile)
     if controls:
         parts.append(controls)
@@ -156,6 +159,8 @@ def required_packages(modules: list[str]) -> list[str]:
     if "pwm" in modules:
         packages.extend(["kmod-gpio-pwm", "kmod-hwmon-pwmfan"])
     if "bluetooth" in modules:
+        if "luci" in modules:
+            packages.append("nbg7815-pair")
         packages.extend(["bluez-utils", "bluez-daemon", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
     if "wifi160" in modules or "diagnostics" in modules:
         packages.extend(["ucode-mod-fs", "ucode-mod-digest"])

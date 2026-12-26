@@ -49,6 +49,9 @@ class ModulesTest(unittest.TestCase):
                     self.assertEqual("kmod-leds-lp5569" in profile, "led" in modules)
 
                     self.assertEqual("bluez-utils" in profile, "bluetooth" in modules)
+                    agent = "bluetooth" in modules and "luci" in modules
+                    self.assertEqual("nbg7815-pair" in profile, agent)
+                    self.assertEqual((root / "package/nbg7815-pair/src/agent.c").is_file(), agent)
                     self.assertEqual("bluez-daemon" in profile, "bluetooth" in modules)
                     self.assertEqual((root / BASE_FILES / "usr/libexec/nbg7815-bt").exists(), "bluetooth" in modules)
                     self.assertEqual("ucode-mod-digest" in profile, "wifi160" in modules or "diagnostics" in modules)
