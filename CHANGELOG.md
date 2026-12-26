@@ -1,3 +1,9 @@
+# 0.9.0 (experimental)
+
+* Enable CPU governor controls and ethtool-full by default. Keep schedutil, stock steering and official radio firmware.
+* Add opt-in adaptive IRQ-aware steering, software flow offload, ath11k 2.12-01460 and 800 MHz CPU OPP.
+* Report effective IRQ placement and the installed radio firmware version. Check optional services and firmware in image verification.
+
 # 0.8.0 (experimental)
 
 * Request HE160 on initial setup only for the verified wide layout and a capable built-in 5 GHz radio.

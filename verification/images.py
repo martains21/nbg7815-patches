@@ -67,7 +67,17 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     expect("usr/bin/nbg7815-diag", "diagnostics" in modules)
     expect("lib/preinit/81_nbg7815_wifi", "open_wifi" in modules)
     expect("lib/nbg7815-cpu.sh", "cpufreq" in modules)
-    expect("etc/uci-defaults/98_nbg7815_steering", "steering" in modules)
+    seeded = bool(modules.intersection(("steering", "steering_off")))
+    expect("etc/uci-defaults/98_nbg7815_steering", seeded)
+    expect("etc/uci-defaults/98_nbg7815_softflow", "softflow" in modules)
+    if "softflow" in modules or "steering_off" in modules:
+        expect("lib/preinit/82_nbg7815_steering", True)
+    service("nbg7815-adaptive", "94", "adaptive" in modules)
+    expect("usr/libexec/platform/nbg7815-adaptive.uc", "adaptive" in modules)
+    if "adaptive" in modules:
+        expect("usr/libexec/platform/packet-steering.sh", True)
+    if "ethernet_diag" in modules:
+        expect("usr/sbin/ethtool", True)
     expect("www/luci-static/resources/view/system/nbg7815.js", controls and "luci" in modules)
     expect("usr/sbin/nbg7815-extroot", storage)
     expect("etc/uci-defaults/99_nbg7815_storage", storage)
@@ -116,6 +126,11 @@ def verify(directory: Path, revision: str) -> None:
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies)
+        if "ath212" in modules:
+            version = subprocess.check_output(["unsquashfs", "-cat", squashfs,
+                                               "lib/firmware/IPQ8074/fw_version.txt"])
+            if not version.startswith(b"WLAN.HK.2.12-01460-"):
+                raise ValueError("Unexpected IPQ8074 firmware revision")
         if "PSKEY policy: bundled with bluetooth" in report:
             for name in ("csr8x11-a12-bt4.2-patch.psr", "csr8x11-coex.psr"):
                 path = "etc/bluetooth/" + name

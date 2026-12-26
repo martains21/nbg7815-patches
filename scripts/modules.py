@@ -10,7 +10,8 @@ PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
 SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
-OPT_IN = ("cpufreq", "steering", "open_wifi", "extended_storage", "pwm")
+OPT_IN = ("open_wifi", "extended_storage", "pwm", "adaptive", "softflow", "ath212", "idle800")
+DEFAULT_ON = ("cpufreq", "ethernet_diag")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 
@@ -88,12 +89,23 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
         return
     if "pwm" in modules and "fan" not in modules:
         raise ValueError("PWM=true requires FAN=true")
+    modes = set(modules).intersection(("steering", "steering_off", "adaptive"))
+    if len(modes) > 1:
+        raise ValueError("ADAPTIVE=true requires STEERING=stock")
     parts = []
+    if modes.intersection(("steering", "steering_off")) or "softflow" in modules:
+        parts.append(module_files("netseed"))
     controls = control_files(modules, profile)
     if controls:
         parts.append(controls)
     for name in modules:
-        if name == "luci":
+        if name in ("idle800", "ath212"):
+            parts.append((PATCHES / f"{name}.patch").read_text())
+            continue
+        if name == "steering_off":
+            parts.append(module_files("steering").replace("packet_steering=2", "packet_steering=0"))
+            continue
+        if name in ("luci", "ethernet_diag"):
             continue
         if name in ("led", "fan", "thermal", "open_wifi", "wifi160"):
             patch = "pwm" if name == "fan" and "pwm" in modules else name
@@ -129,6 +141,10 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
 def required_packages(modules: list[str]) -> list[str]:
     """Return unique OpenWrt dependencies for the selected board modules."""
     packages = []
+    if "ethernet_diag" in modules:
+        packages.append("ethtool-full")
+    if "adaptive" in modules:
+        packages.append("ucode-mod-fs")
     if "led" in modules:
         packages.append("kmod-leds-lp5569")
     if "extended_storage" in modules:
@@ -150,6 +166,10 @@ if __name__ == "__main__":
     for name in SWITCHES:
         parser.add_argument(f"--{name}", choices=["true", "false"], default="true")
     parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
+    parser.add_argument("--steering", default=os.getenv("STEERING", "stock"))
+    for name in DEFAULT_ON:
+        parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
+                            default=os.getenv(name.upper(), "true"))
     for name in OPT_IN:
         parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
                             default=os.getenv(name.upper(), "false"))
@@ -157,12 +177,18 @@ if __name__ == "__main__":
     parser.add_argument("--fan-profile", choices=PROFILES, default=os.getenv("FAN_PROFILE", "balanced"))
     options = parser.parse_args()
     selected = []
-    for name in (*SWITCHES, *OPT_IN):
+    for name in (*SWITCHES, *OPT_IN, *DEFAULT_ON):
         value = getattr(options, name)
         if value not in ("true", "false"):
             parser.error(f"{name.upper()} must be true or false")
         if value == "true":
             selected.append(name)
+    if options.steering in ("all", "true"):
+        selected.append("steering")
+    elif options.steering == "disabled":
+        selected.append("steering_off")
+    elif options.steering not in ("stock", "false"):
+        parser.error("STEERING must be stock, all or disabled")
     if options.wifi == "160":
         selected.append("wifi160")
     selected.append("region")

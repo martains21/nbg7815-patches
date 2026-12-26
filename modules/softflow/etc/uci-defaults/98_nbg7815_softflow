@@ -1,0 +1,8 @@
+# Seed the standard firewall option only on a clean, uncustomized network.
+[ "$(board_name)" = zyxel,nbg7815 ] || exit 0
+[ -f /tmp/nbg7815-new-network ] || exit 0
+[ -f /rom/etc/config/firewall ] && cmp -s /rom/etc/config/firewall /etc/config/firewall || exit 0
+uci -q get 'firewall.@defaults[0]' >/dev/null || exit 0
+uci -q get 'firewall.@defaults[0].flow_offloading' >/dev/null && exit 0
+uci -q get 'firewall.@defaults[0].flow_offloading_hw' >/dev/null && exit 0
+uci set 'firewall.@defaults[0].flow_offloading=1'

@@ -1,0 +1,19 @@
+--- a/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
++++ b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
+@@ -434,6 +434,16 @@
+ 	status = "okay";
+ };
+ 
++&cpu_opp_table {
++	/* Same CPR corner as the stock 1017.6 MHz operating point. */
++	opp-800000000 {
++		opp-hz = /bits/ 64 <800000000>;
++		opp-microvolt = <1>;
++		opp-supported-hw = <0xf>;
++		clock-latency-ns = <200000>;
++	};
++};
++
+ &usb_0 {
+ 	status = "okay";
+ };

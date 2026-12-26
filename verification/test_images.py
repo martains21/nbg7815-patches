@@ -26,6 +26,17 @@ class ImageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_files(paths, modules, True)
 
+    def test_performance(self) -> None:
+        """Check tuning services, tools and boot markers independently."""
+        paths = {"etc/init.d/nbg7815-adaptive", "etc/rc.d/S94nbg7815-adaptive",
+                 "usr/libexec/platform/nbg7815-adaptive.uc", "usr/libexec/platform/packet-steering.sh",
+                 "usr/sbin/ethtool", "lib/preinit/82_nbg7815_steering", "etc/uci-defaults/98_nbg7815_softflow"}
+        modules = {"adaptive", "ethernet_diag", "softflow"}
+        check_files(paths, modules, False)
+        for path in paths:
+            with self.assertRaises(ValueError):
+                check_files(paths - {path}, modules, False)
+
     def test_fan_backends(self) -> None:
         """Require one boot controller and reject fanctld on the PWM image."""
         base = {"etc/config/nbg7815", "etc/init.d/nbg7815", "etc/rc.d/S98nbg7815"}

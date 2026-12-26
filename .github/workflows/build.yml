@@ -38,11 +38,32 @@ on:
         type: boolean
         default: true
       cpufreq:
-        description: CPU governor controls (schedutil or performance)
+        description: CPU governor controls (schedutil by default)
+        type: boolean
+        default: true
+      ethernet_diag:
+        description: Ethernet diagnostics (ethtool-full)
+        type: boolean
+        default: true
+      steering:
+        description: Packet steering on clean installs (stock for Adaptive)
+        type: choice
+        options: [stock, all, disabled]
+        default: stock
+      adaptive:
+        description: Experimental adaptive packet steering (requires stock above)
         type: boolean
         default: false
-      steering:
-        description: Network optimization (all-CPU packet steering on clean installs)
+      softflow:
+        description: Software flow offloading on clean installs
+        type: boolean
+        default: false
+      ath212:
+        description: Experimental ath11k 2.12-01460 for IPQ8074
+        type: boolean
+        default: false
+      idle800:
+        description: Experimental 800 MHz idle OPP
         type: boolean
         default: false
       diagnostics:
@@ -127,8 +148,13 @@ jobs:
           LUCI_CONTROLS: ${{ github.event_name != 'workflow_dispatch' || inputs.luci_controls }}
           THERMAL: ${{ github.event_name != 'workflow_dispatch' || inputs.thermal }}
           BLUETOOTH: ${{ github.event_name != 'workflow_dispatch' || inputs.bluetooth }}
-          CPUFREQ: ${{ github.event_name == 'workflow_dispatch' && inputs.cpufreq }}
-          STEERING: ${{ github.event_name == 'workflow_dispatch' && inputs.steering }}
+          CPUFREQ: ${{ github.event_name != 'workflow_dispatch' || inputs.cpufreq }}
+          ETHERNET_DIAG: ${{ github.event_name != 'workflow_dispatch' || inputs.ethernet_diag }}
+          STEERING: ${{ inputs.steering || 'stock' }}
+          ADAPTIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.adaptive }}
+          SOFTFLOW: ${{ github.event_name == 'workflow_dispatch' && inputs.softflow }}
+          ATH212: ${{ github.event_name == 'workflow_dispatch' && inputs.ath212 }}
+          IDLE800: ${{ github.event_name == 'workflow_dispatch' && inputs.idle800 }}
           DIAGNOSTICS: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostics }}
           COUNTRY: ${{ inputs.country || 'PA' }}
           OPEN_WIFI: ${{ github.event_name == 'workflow_dispatch' && inputs.open_wifi }}

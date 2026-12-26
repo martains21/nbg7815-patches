@@ -1,0 +1,30 @@
+--- a/package/firmware/ath11k-firmware/Makefile
++++ b/package/firmware/ath11k-firmware/Makefile
+@@ -79,10 +79,19 @@
+ 		$(BUILD_DIR)/$(ATH11K_LEGACY_FW_SUBDIR)
+ endef
+ 
++G5_FW:=ath11k-firmware-2.12-01460.tar.zst
++define Download/g5-fw
++	FILE:=$(G5_FW)
++	URL:=https://github.com/qosmio/upstream-wifi-fw/releases/download/2.12-01460
++	HASH:=a2767b367a51e15c1ab4d303113a0d1e22e73adf727a418119f4509f0ef115dd
++endef
++
+ define Build/Prepare
++	$(eval $(call Download,g5-fw))
+ 	$(eval $(call Download,ath11k-legacy-firmware))
+ 	
+ 	$(call Build/Prepare/Default,)
++	$(TAR) -C $(PKG_BUILD_DIR) -xf $(DL_DIR)/$(G5_FW) ath11k-firmware-2.12.01460/IPQ8074/hw2.0/testing/2.12
+ 
+ 	$(TAR) -C $(BUILD_DIR) -xf $(DL_DIR)/$(ATH11K_LEGACY_FW_SOURCE)
+ endef
+@@ -119,6 +128,6 @@
+ define Package/ath11k-firmware-ipq8074/install
+ 	$(INSTALL_DIR) $(1)/lib/firmware/IPQ8074
+ 	$(INSTALL_DATA) \
+-		$(PKG_BUILD_DIR)/IPQ8074/hw2.0/2.9.0.1/WLAN.HK.2.9.0.1-02146-QCAHKSWPL_SILICONZ-1/* \
++		$(PKG_BUILD_DIR)/ath11k-firmware-2.12.01460/IPQ8074/hw2.0/testing/2.12/WLAN.HK.2.12-01460-QCAHKSWPL_SILICONZ-1/* \
+ 		$(1)/lib/firmware/IPQ8074/
+ endef

@@ -54,7 +54,7 @@ class SteeringTest(unittest.TestCase):
     def test_defaults(self) -> None:
         """Set all-CPU steering only for new NBG7815 installs with no explicit choice."""
         source = Path("modules/steering/etc/uci-defaults/98_nbg7815_steering").read_text()
-        hook = Path("modules/steering/lib/preinit/82_nbg7815_steering").read_text()
+        hook = Path("modules/netseed/lib/preinit/82_nbg7815_steering").read_text()
         source = (hook + "\n" + source).replace("/tmp/nbg7815-new-network", "./new-network")
         source = source.replace("/etc/config/network", "./network")
         source = source.replace("/sysupgrade.tgz", "./backup").replace("/tmp/sysupgrade.tar", "./restore")

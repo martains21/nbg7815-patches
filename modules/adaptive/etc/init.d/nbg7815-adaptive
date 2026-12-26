@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+# Recalculate RPS after the platform pins EDMA and Wi-Fi interrupts at S93.
+START=94
+
+boot() {
+	[ "$(board_name)" = zyxel,nbg7815 ] || return 0
+	[ -x /etc/rc.d/S25packet_steering ] || return 0
+	/etc/init.d/packet_steering reload
+}

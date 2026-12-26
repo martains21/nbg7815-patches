@@ -69,6 +69,8 @@ for (let dev in glob('/sys/class/hwmon/hwmon*') || []) {
 }
 printf('TMP103 devices: %d / 2\n', sensors);
 
+let firmware = attr('/lib/firmware/IPQ8074/fw_version.txt');
+if (firmware) printf('IPQ8074 firmware file: %s\n', firmware);
 let bdf = readfile('/lib/firmware/ath11k/IPQ8074/hw2.0/board-2.bin');
 let digest = bdf ? sha256(bdf) : null;
 let layout = 'unknown';
@@ -92,6 +94,14 @@ if (!active) print('Active Wi-Fi width unavailable\n');
 printf('UART Bluetooth controllers: %d\n', count('/sys/class/tty/ttyMSM1/hci[0-9]*'));
 for (let file in ['csr8x11-a12-bt4.2-patch.psr', 'csr8x11-coex.psr'])
 	printf('  %s: %s\n', file, count('/etc/bluetooth/' + file) ? 'present' : 'missing');
+
+// Effective IRQ placement can differ from requested smp_affinity.
+for (let line in split(readfile('/proc/interrupts') || '', '\n')) {
+	let irq = match(line, /^\s*([0-9]+):.* (edma_[a-z0-9_]+|reo2host-destination-ring[0-9]+)\s*$/);
+	if (!irq) continue;
+	let cpus = attr('/proc/irq/' + irq[1] + '/effective_affinity_list');
+	printf('IRQ %s %s CPUs: %s\n', irq[1], irq[2], cpus || '?');
+}
 
 for (let port in ['wan', '10g', 'lan1', 'lan2', 'lan3', 'lan4']) {
 	let base = '/sys/class/net/' + port;

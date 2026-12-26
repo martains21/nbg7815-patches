@@ -22,7 +22,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-CPUFREQ, STEERING, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI default to false. Other boolean options default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+ADAPTIVE, SOFTFLOW, ATH212, IDLE800, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI default to false. STEERING defaults to stock. CPUFREQ and ETHERNET_DIAG default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
@@ -91,10 +91,10 @@ Check the last requested state with `nbg7815-diag`. A successful command does no
 
 ## Optional performance controls
 
-Both switches are independent. For a build with both enabled:
+CPUFREQ exposes governor controls with schedutil as the initial setting. ETHERNET_DIAG adds ethtool-full. STEERING accepts stock, all or disabled. ADAPTIVE=true requires stock and uses an IRQ-aware OpenWrt main backport. SOFTFLOW seeds software flow offload on a new network. ATH212 selects IPQ8074 testing firmware 2.12-01460. IDLE800 adds an experimental CPU operating point. [Options and limitations](docs/build.ru.md). For example:
 
 ```sh
-make build VERSION=25.12.7 CPUFREQ=true STEERING=true
+make build VERSION=25.12.7 CPUFREQ=true STEERING=all
 ```
 
 * `CPUFREQ=true` adds governor selection in **System → Armor G5 hardware** if LuCI controls are included. The 25.12.7 qualcommax kernel already defaults to dynamic `schedutil`. Select `performance` to request higher clocks under kernel limits. This can increase power use and temperature. No operating points, thermal limits or voltages are changed. To switch back over SSH:
@@ -105,7 +105,7 @@ make build VERSION=25.12.7 CPUFREQ=true STEERING=true
   /etc/init.d/nbg7815 reload
   ```
 
-* `STEERING=true` sets the standard OpenWrt packet steering mode to 2 on a clean installation with no explicit choice. OpenWrt can use all CPUs for eligible receive queues. Multi-queue devices may retain per-queue assignments. The existing smp_affinity service, firewall offloading and SQM settings are unchanged. Existing network configuration restored by sysupgrade is preserved. To return to the upstream default after using this option:
+* `STEERING=all` sets the standard OpenWrt packet steering mode to 2 on a clean installation with no explicit choice. OpenWrt can use all CPUs for eligible receive queues. Multi-queue devices may retain per-queue assignments. The existing smp_affinity service, firewall offloading and SQM settings are unchanged. Existing network configuration restored by sysupgrade is preserved. To return to the upstream default after using this option:
 
   ```sh
   uci -q delete 'network.@globals[0].packet_steering'
