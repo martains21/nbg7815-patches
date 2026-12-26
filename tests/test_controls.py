@@ -78,3 +78,32 @@ load_settings && render manual
         (self.zone / "cdev5_trip_point").write_text("0\n")
         self.assertNotEqual(self.reload("silent"), 0)
         self.assertEqual((self.zone / "trip_point_0_temp").read_text(), "110000\n")
+
+    def test_restore_sections(self) -> None:
+        """Restore newly enabled features without replacing existing UCI sections."""
+        script = Path("modules/controls/etc/uci-defaults/98_nbg7815_controls").read_text()
+        script = script.replace("/rom/etc/config/nbg7815", "defaults")
+        (self.root / "defaults").touch()
+        mock = """
+board_name() { echo zyxel,nbg7815; }
+uci() {
+    case "$1:$2" in
+        -q:get) [ "$3" = "$saved" ] ;;
+        -q:-c)
+            case "$5" in
+                nbg7815.bar) echo rgb ;;
+                nbg7815.fan) echo cooling ;;
+                nbg7815.fan.profile) echo silent ;;
+                *) echo default ;;
+            esac ;;
+        set:*) echo "$2" ;;
+        *) exit 5 ;;
+    esac
+}
+saved=$1
+"""
+        for saved, expected in (("bar", "fan.profile=silent"), ("fan", "bar.mode=default")):
+            output = subprocess.check_output(["sh", "-c", mock + script, "test", "nbg7815." + saved],
+                                             cwd=self.root, text=True)
+            self.assertIn("nbg7815." + expected, output)
+            self.assertNotIn("nbg7815." + saved, output)

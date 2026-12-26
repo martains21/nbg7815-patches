@@ -10,8 +10,8 @@ PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
 SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
-OPT_IN = ("open_wifi", "extended_storage", "pwm", "softflow", "ath212", "idle800")
-DEFAULT_ON = ("cpufreq", "ethernet_diag")
+OPT_IN = ("open_wifi", "extended_storage", "pwm", "softflow", "ath212")
+DEFAULT_ON = ("cpufreq", "ethernet_diag", "idle800")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 
@@ -33,7 +33,7 @@ def package_patch(root: Path, packages: list[str]) -> str:
                                 "a/" + PROFILE, "b/" + PROFILE))
 
 
-def module_files(name: str, *, country: str = "PA", controls: str = "", cpu: bool = False, daemon: bool = False) -> str:
+def module_files(name: str, *, country: str = "PA", controls: str = "", features: tuple[str, ...] = ()) -> str:
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
     parts = []
@@ -45,7 +45,9 @@ def module_files(name: str, *, country: str = "PA", controls: str = "", cpu: boo
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
         content = path.read_text()
         if name == "luci" and path.suffix == ".js":
-            content = content.replace("@CPU_CONTROL@", "yes" if cpu else "no")
+            content = content.replace("@FEATURES@", " ".join(features))
+            content = content.replace("@CPU_CONTROL@", "yes" if "cpufreq" in features else "no")
+            daemon = "fan" in features and "pwm" not in features
             content = content.replace("@FANCTLD@", "yes" if daemon else "no")
         if name == "region":
             content = content.replace("@COUNTRY@", country)
@@ -74,8 +76,7 @@ def control_files(modules: list[str], profile: str) -> str:
         return ""
     patch = module_files("controls", controls="\n\n".join(sections) + "\n")
     if "luci" in modules:
-        patch += module_files("luci", cpu="cpufreq" in modules,
-                             daemon="fan" in modules and "pwm" not in modules)
+        patch += module_files("luci", features=tuple(modules))
     return patch
 
 

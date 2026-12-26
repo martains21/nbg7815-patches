@@ -1,3 +1,9 @@
+# 0.9.2 (experimental)
+
+* Enable the 800 MHz idle OPP by default, with IDLE800=false for the upstream table.
+* Show selected build features and separate GPIO thresholds in LuCI. Reconcile missing control sections on upgrades.
+* Install the board translation independently of luci-i18n-base-ru. Verify menu, ACL, view and cooling helper in images.
+
 # 0.9.1 (experimental)
 
 * Enable Adaptive steering by default on NBG7815. Keep explicit all/disabled selections and saved UCI overrides. Disable Adaptive to restore stock automatic steering.

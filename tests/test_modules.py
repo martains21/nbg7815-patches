@@ -71,6 +71,8 @@ class ModulesTest(unittest.TestCase):
                         view = page["action"]["path"] + ".js"
                         source = (base / "www/luci-static/resources/view" / view).read_text()
                         self.assertNotIn("@CPU_CONTROL@", source)
+                        self.assertNotIn("@FEATURES@", source)
+                        self.assertIn("new Set('" + " ".join(modules) + "'.split", source)
                         self.assertEqual("if ('yes' === 'yes' && uci.get('nbg7815', 'cpu')" in source,
                                          "cpufreq" in modules)
                         self.assertEqual("const daemon = 'yes' === 'yes'" in source, "fan" in modules)

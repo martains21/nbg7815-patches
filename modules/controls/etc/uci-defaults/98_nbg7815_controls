@@ -1,0 +1,20 @@
+# A sysupgrade backup can predate a newly selected hardware module.
+[ "$(board_name)" = zyxel,nbg7815 ] || exit 0
+[ -f /rom/etc/config/nbg7815 ] || exit 0
+
+# Restore only missing sections from this image, leaving saved options intact.
+restore_section() {
+	local section="nbg7815.$1" kind key value
+	shift
+	uci -q get "$section" >/dev/null && return 0
+	kind=$(uci -q -c /rom/etc/config get "$section") || return 0
+	uci set "$section=$kind" || return 1
+	for key in "$@"; do
+		value=$(uci -q -c /rom/etc/config get "$section.$key") || return 1
+		uci set "$section.$key=$value" || return 1
+	done
+}
+
+restore_section fan profile || exit 1
+restore_section bar color brightness mode night night_start night_end night_brightness \
+	night_error night_hot night_upgrade probe || exit 1

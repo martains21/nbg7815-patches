@@ -78,7 +78,11 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
         expect("usr/libexec/platform/packet-steering.sh", True)
     if "ethernet_diag" in modules:
         expect("usr/sbin/ethtool", True)
-    expect("www/luci-static/resources/view/system/nbg7815.js", controls and "luci" in modules)
+    page = controls and "luci" in modules
+    expect("www/luci-static/resources/view/system/nbg7815.js", page)
+    expect("usr/share/luci/menu.d/nbg7815.json", page)
+    expect("usr/share/rpcd/acl.d/nbg7815.json", page)
+    expect("usr/libexec/nbg7815-cooling", page)
     expect("usr/sbin/nbg7815-extroot", storage)
     expect("etc/uci-defaults/99_nbg7815_storage", storage)
     expect("lib/nbg7815-merge.sh", storage and merge)
@@ -126,6 +130,9 @@ def verify(directory: Path, revision: str) -> None:
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies)
+        if ("RUSSIAN=true" in report and "usr/share/luci/menu.d/nbg7815.json" in paths and
+                "usr/lib/lua/luci/i18n/nbg7815.ru.lmo" not in paths):
+            raise ValueError("Missing Armor G5 Russian translation")
         if "ath212" in modules:
             version = subprocess.check_output(["unsquashfs", "-cat", squashfs,
                                                "lib/firmware/IPQ8074/fw_version.txt"])

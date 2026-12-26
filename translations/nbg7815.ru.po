@@ -222,3 +222,12 @@ msgstr "Пороги в °C. Пустые поля берутся из проф�
 
 msgid "Stop must be below start"
 msgstr "Порог выключения должен быть ниже порога включения"
+
+msgid "Software flow offloading"
+msgstr "Программное ускорение маршрутизации"
+
+msgid "Included in this build"
+msgstr "Включено в сборку"
+
+msgid "Sensor thresholds"
+msgstr "Пороги датчиков"

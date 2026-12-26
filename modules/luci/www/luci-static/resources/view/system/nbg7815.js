@@ -68,7 +68,16 @@ return view.extend({
 	},
 
 	render() {
-		const map = new form.Map('nbg7815', _('Armor G5 hardware'));
+		const features = new Set('@FEATURES@'.split(' '));
+		const included = [
+			['idle800', '800 MHz'], ['adaptive', 'Adaptive RPS'], ['wifi160', 'HE160'],
+			['ath212', 'ath11k 2.12'], ['bluetooth', 'Bluetooth CSR8811'],
+			['extended_storage', 'Extroot'], ['softflow', _('Software flow offloading')],
+			['ethernet_diag', 'ethtool-full'], ['pwm', 'PWM']
+		].filter(([key]) => features.has(key)).map(([, label]) => label);
+		const summary = included.length ? _('Included in this build') + ' · ' + included.join(' · ') : null;
+		const map = new form.Map('nbg7815', _('Armor G5 hardware'), summary);
+		const cooling = features.has('fan') && uci.get('nbg7815', 'fan');
 
 		if ('@CPU_CONTROL@' === 'yes' && uci.get('nbg7815', 'cpu')) {
 			const cpu = map.section(form.NamedSection, 'cpu', 'cpufreq', _('CPU frequency'));
@@ -79,10 +88,11 @@ return view.extend({
 			governor.rmempty = false;
 		}
 
-		if (uci.get('nbg7815', 'fan')) {
+		if (cooling) {
 			const fan = map.section(form.NamedSection, 'fan', 'cooling', _('Cooling'));
 			const daemon = '@FANCTLD@' === 'yes';
-			const profile = fan.option(form.ListValue, 'profile', _('Fan profile'),
+			fan.tab('policy', _('Fan profile'));
+			const profile = fan.taboption('policy', form.ListValue, 'profile', _('Fan profile'),
 				daemon ? _('Start / stop in °C. Blank fields follow the profile. A custom start alone uses the profile hysteresis.') :
 				_('CPU on / off thresholds are shown below. Board sensors (60 / 53 °C), 10G PHY (70 / 63 °C), Wi-Fi and NSS (75 / 68 °C) can independently request full speed when available.'));
 			profile.value('silent', _('Silent') + (daemon ? ' (78 / 74 °C CPU)' : ' (75 / 68 °C)'));
@@ -90,13 +100,14 @@ return view.extend({
 			profile.value('performance', _('Performance') + (daemon ? ' (70 / 65 °C CPU)' : ' (55 / 48 °C)'));
 			profile.rmempty = false;
 			if (daemon) {
+				fan.tab('thresholds', _('Sensor thresholds'));
 				for (const [key, label, silent, balanced, performance] of [
 					['cpu', 'CPU', 78, 75, 70], ['nss', 'NSS', 79, 76, 71], ['wcss', 'WCSS', 78, 75, 70],
 					['wifi0', 'ath11k phy0', 80, 78, 73], ['wifi1', 'ath11k phy1', 78, 75, 70],
 					['aqr', '10G PHY', 80, 77, 72], ['board', 'TMP103', 68, 65, 60]
 				]) {
-					const start = fan.option(form.Value, key, label + ' · ' + _('Start') + ' (°C)');
-					const stop = fan.option(form.Value, key + '_off', label + ' · ' + _('Stop') + ' (°C)');
+					const start = fan.taboption('thresholds', form.Value, key, label + ' · ' + _('Start') + ' (°C)');
+					const stop = fan.taboption('thresholds', form.Value, key + '_off', label + ' · ' + _('Stop') + ' (°C)');
 					start.datatype = 'and(uinteger,range(40,85))';
 					stop.datatype = 'and(uinteger,range(30,84))';
 					start.rmempty = stop.rmempty = true;
@@ -109,7 +120,7 @@ return view.extend({
 			}
 		}
 
-		if (uci.get('nbg7815', 'bar')) {
+		if (features.has('led') && uci.get('nbg7815', 'bar')) {
 			const bar = map.section(form.NamedSection, 'bar', 'rgb', _('Front panel'));
 			bar.tab('status', _('Mode'));
 			bar.tab('night', _('Night schedule'));
@@ -131,6 +142,7 @@ return view.extend({
 			for (const [key, title] of colors) color.value(key, title);
 			color.default = 'blue';
 			color.depends('mode', 'manual');
+			color.retain = true;
 
 			const brightness = bar.taboption('status', form.Value, 'brightness', _('Day brightness (%)'),
 				_('Use 0 for off. Status overrides take precedence.'));
@@ -191,7 +203,7 @@ return view.extend({
 			}
 		}
 
-		return map.render().then(node => uci.get('nbg7815', 'fan')
+		return map.render().then(node => cooling
 			? E('div', {}, [liveCooling(), node]) : node);
 	}
 });

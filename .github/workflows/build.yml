@@ -63,9 +63,9 @@ on:
         type: boolean
         default: false
       idle800:
-        description: Experimental 800 MHz idle OPP
+        description: Allow 800 MHz CPU idle frequency
         type: boolean
-        default: false
+        default: true
       diagnostics:
         description: Read-only NBG7815 hardware diagnostics
         type: boolean
@@ -154,7 +154,7 @@ jobs:
           ADAPTIVE: ${{ github.event_name != 'workflow_dispatch' || inputs.adaptive }}
           SOFTFLOW: ${{ github.event_name == 'workflow_dispatch' && inputs.softflow }}
           ATH212: ${{ github.event_name == 'workflow_dispatch' && inputs.ath212 }}
-          IDLE800: ${{ github.event_name == 'workflow_dispatch' && inputs.idle800 }}
+          IDLE800: ${{ github.event_name != 'workflow_dispatch' || inputs.idle800 }}
           DIAGNOSTICS: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostics }}
           COUNTRY: ${{ inputs.country || 'PA' }}
           OPEN_WIFI: ${{ github.event_name == 'workflow_dispatch' && inputs.open_wifi }}

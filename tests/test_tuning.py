@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.modules import BASE_FILES, PROFILE, apply_modules, steering_module
+from scripts.modules import BASE_FILES, DEFAULT_ON, PROFILE, apply_modules, steering_module
 
 DTS = "target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts"
 FW = "package/firmware/ath11k-firmware/Makefile"
@@ -19,6 +19,20 @@ class TuningTest(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_idle_default(self) -> None:
+        """Both default configurations enable the OPP independently of PWM."""
+        self.assertIn("idle800", DEFAULT_ON)
+        build = Path(".github/workflows/build.yml").read_text()
+        option = build.split("      idle800:", 1)[1].split("      diagnostics:", 1)[0]
+        self.assertIn("default: true", option)
+        self.assertIn("github.event_name != 'workflow_dispatch' || inputs.idle800", build)
+        for name in (PROFILE, DTS):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(Path("openwrt") / name, path)
+        apply_modules(self.root, ["idle800"], False)
+        self.assertEqual((self.root / DTS).read_text().count("opp-800000000"), 1)
 
     def test_patch_set(self) -> None:
         """Combine the experimental changes and apply twice without duplication."""
