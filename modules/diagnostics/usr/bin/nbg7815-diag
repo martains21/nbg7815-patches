@@ -1,6 +1,6 @@
 #!/usr/bin/ucode
 // Read-only hardware inventory. No MAC addresses, SSIDs, keys or serial numbers.
-import { readfile, glob, basename } from 'fs';
+import { readfile, glob, basename, popen } from 'fs';
 import { sha256 } from 'digest';
 
 // Return trimmed sysfs text, or null for a missing or unreadable attribute.
@@ -76,6 +76,19 @@ if (digest == '761595c62da165b11d6b62e9f8034d6443b600116fa2b8b232fad56d0aeddf2c'
 if (digest == '9171f9a0a58c32c63530c0bb9fbfe841ff04abec5a91f1054b5255d0067562d9') layout = '2 x 80 MHz';
 printf('5 GHz board layout: %s (capability only)\n', layout);
 printf('Registered ath11k platform PHYs: %d\n', count('/sys/bus/platform/drivers/ath11k/*/ieee80211/phy*'));
+// Report only numeric channel data. Raw iw output also contains SSIDs and MACs.
+let iw = popen('iw dev 2>/dev/null', 'r');
+let active = 0;
+if (iw) {
+	for (let line = iw.read('line'); length(line); line = iw.read('line')) {
+		let channel = match(trim(line), /^channel ([0-9]+) [(]([0-9]+) MHz[)], width: ([0-9]+) MHz/);
+		if (!channel) continue;
+		printf('Active channel %s (%s MHz), width %s MHz\n', channel[1], channel[2], channel[3]);
+		active++;
+	}
+	iw.close();
+}
+if (!active) print('Active Wi-Fi width unavailable\n');
 printf('UART Bluetooth controllers: %d\n', count('/sys/class/tty/ttyMSM1/hci[0-9]*'));
 for (let file in ['csr8x11-a12-bt4.2-patch.psr', 'csr8x11-coex.psr'])
 	printf('  %s: %s\n', file, count('/etc/bluetooth/' + file) ? 'present' : 'missing');

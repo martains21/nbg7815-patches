@@ -1,6 +1,6 @@
 # Only seed a new network configuration. Keep explicit choices, including 0.
 [ "$(board_name)" = zyxel,nbg7815 ] || exit 0
-[ ! -f /sysupgrade.tgz ] && [ ! -f /tmp/sysupgrade.tar ] || exit 0
+[ -f /tmp/nbg7815-new-network ] || exit 0
 uci -q get 'network.@globals[0].packet_steering' >/dev/null && exit 0
 uci -q get 'network.@globals[0]' >/dev/null || exit 0
 uci set 'network.@globals[0].packet_steering=2'

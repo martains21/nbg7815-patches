@@ -1,3 +1,8 @@
+# 0.8.0 (experimental)
+
+* Request HE160 on initial setup only for the verified wide layout and a capable built-in 5 GHz radio.
+* Report active channel widths separately from board capabilities. Preserve existing network configurations when enabling packet steering.
+
 # 0.7.1 (experimental)
 
 * Include the verified CSR8811 pair from vendor/nbg7815 in Bluetooth builds and check both paths in Actions artifacts.

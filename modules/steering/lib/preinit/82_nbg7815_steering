@@ -1,0 +1,10 @@
+# Capture the state after restore, before config_generate creates network.
+nbg7815_new_network() {
+	[ "$(board_name)" = "zyxel,nbg7815" ] || return 0
+	[ -z "$INITRAMFS" ] && [ "$FAILSAFE" != "true" ] || return 0
+	[ ! -s /etc/config/network ] || return 0
+	[ ! -f /sysupgrade.tgz ] && [ ! -f /tmp/sysupgrade.tar ] || return 0
+	touch /tmp/nbg7815-new-network
+}
+
+boot_hook_add preinit_main nbg7815_new_network

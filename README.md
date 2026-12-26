@@ -129,7 +129,7 @@ On a clean boot the built-in 2.4 and 5 GHz radios use `ArmorG5-XXXX`, where XXXX
 
 ## Wireless and Bluetooth
 
-* `WIFI=160` installs an early boot service for the single 5 GHz radio layout. It uses the official 25.12.7 board file and checks the input and output SHA256 before replacing the overlay file. It leaves unknown files and saved configurations mentioning `wifi+2` alone. It does not change ART, force a channel width, enable an AP or change the country. Verify the PHY capabilities with `iw phy` after reboot. HE160 additionally requires a permitted channel, a compatible client and AP settings.
+* `WIFI=160` installs an early boot service for the single 5 GHz radio layout. It uses the official 25.12.7 board file and checks the input and output SHA256 before replacing the overlay file. It leaves unknown files and saved configurations mentioning `wifi+2` alone. With no saved wireless configuration, the generator requests HE160 for a built-in 5 GHz radio advertising HE160 after a verified layout change. It leaves ART, AP enablement and the country setting alone. Verify the PHY capabilities with `iw phy` after reboot. HE160 additionally requires a permitted channel, a compatible client and AP settings.
 * `WIFI=80` and `WIFI=stock` both keep the original two 5 GHz radios on 25.12.7. The switch is a build option. Changing builds with saved wireless settings may require reconfiguring the radios.
 * `BLUETOOTH=true` includes the CSR8811 UART service and BlueZ tools. No bluetoothd auto-power policy is installed. The service reads missing PSKEY files from the other firmware slot if it still contains Zyxel firmware. It does not write to that partition. Without those files expect 4.1 instead of 4.2 and no Zyxel coexistence tuning. Inspect with `hciconfig -a` and `logread -e nbg7815-bluetooth`. Install bluez-daemon separately if needed.
 
@@ -141,4 +141,4 @@ Full builds with Bluetooth enabled include the [vendor PSR pair](vendor/nbg7815/
 
 ## Read-only diagnostics
 
-Run `nbg7815-diag` on the router after boot. Disable inclusion with `DIAGNOSTICS=false`. The report shows the kernel, visible RGB controls, GPIO cooling command, hwmon temperatures, board layout, registered ath11k PHYs, Bluetooth UART and PSKEY file presence, and link speeds. It omits network credentials, MAC addresses and serial numbers. It does not measure fan RPM or test throughput. A present PSKEY file does not establish that the controller accepted it.
+Run `nbg7815-diag` on the router after boot. Disable inclusion with `DIAGNOSTICS=false`. The report shows the kernel, visible RGB controls, GPIO cooling command, hwmon temperatures, board layout, active channel widths when iw reports them, registered ath11k PHYs, Bluetooth UART and PSKEY file presence, and link speeds. It omits network credentials, MAC addresses and serial numbers. It does not measure fan RPM or test throughput. A present PSKEY file does not establish that the controller accepted it.

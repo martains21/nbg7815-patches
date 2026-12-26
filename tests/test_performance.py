@@ -54,6 +54,9 @@ class SteeringTest(unittest.TestCase):
     def test_defaults(self) -> None:
         """Set all-CPU steering only for new NBG7815 installs with no explicit choice."""
         source = Path("modules/steering/etc/uci-defaults/98_nbg7815_steering").read_text()
+        hook = Path("modules/steering/lib/preinit/82_nbg7815_steering").read_text()
+        source = (hook + "\n" + source).replace("/tmp/nbg7815-new-network", "./new-network")
+        source = source.replace("/etc/config/network", "./network")
         source = source.replace("/sysupgrade.tgz", "./backup").replace("/tmp/sysupgrade.tar", "./restore")
         script = """
 board_name() { echo "$board"; }
@@ -65,6 +68,7 @@ uci() {
         *) exit 5 ;;
     esac
 }
+boot_hook_add() { "$2"; }
 board=$1 existing=$2
 """ + source
         with TemporaryDirectory() as root:
@@ -72,10 +76,11 @@ board=$1 existing=$2
                 ("zyxel,nbg7815", "", "", "network.@globals[0].packet_steering=2"),
                 ("zyxel,nbg7815", "0", "", ""), ("zyxel,nbg7815", "1", "", ""),
                 ("another-board", "", "", ""), ("zyxel,nbg7815", "", "backup", ""),
-                ("zyxel,nbg7815", "", "restore", ""),
+                ("zyxel,nbg7815", "", "restore", ""), ("zyxel,nbg7815", "", "network", ""),
             ):
+                Path(root, "new-network").unlink(missing_ok=True)
                 if backup:
-                    Path(root, backup).touch()
+                    Path(root, backup).write_text("saved")
                 result = subprocess.run(["sh", "-c", script, "test", board, existing],
                                         cwd=root, text=True, capture_output=True, check=True)
                 self.assertEqual(result.stdout.strip(), expected)

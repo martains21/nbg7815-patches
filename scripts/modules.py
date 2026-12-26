@@ -95,7 +95,7 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
     for name in modules:
         if name == "luci":
             continue
-        if name in ("led", "fan", "thermal", "open_wifi"):
+        if name in ("led", "fan", "thermal", "open_wifi", "wifi160"):
             patch = "pwm" if name == "fan" and "pwm" in modules else name
             parts.append((PATCHES / f"{patch}.patch").read_text())
         if name == "fan":

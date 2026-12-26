@@ -27,19 +27,28 @@ function layout160(data) {
 	return out + substr(data, pos);
 }
 
+// Authorize the generator only for a new configuration on this boot.
+const marker = '/tmp/nbg7815-he160';
+unlink(marker);
 let original = readfile(board);
 if (!original) die('NBG7815: missing board file\n');
-if (sha256(original) == wide) exit(0);
-if (sha256(original) != stock || readfile('/rom' + board) != original)
-	die('NBG7815: unknown board file, leaving Wi-Fi unchanged\n');
-if (index(readfile('/etc/config/wireless') || '', 'wifi+2') >= 0) {
-	warn('NBG7815: saved third radio, retaining 2x80 MHz\n');
+let wireless = readfile('/etc/config/wireless') || '';
+if (index(wireless, 'wifi+2') >= 0) {
+	warn('NBG7815: saved third radio, skipping board layout change\n');
 	exit(0);
 }
 
-let temp = board + '.nbg7815-new';
-if (writefile(temp, layout160(original)) != length(original) ||
-    sha256(readfile(temp)) != wide || !rename(temp, board)) {
-	unlink(temp);
-	die('NBG7815: failed to install 160 MHz board layout\n');
+if (sha256(original) != wide) {
+	if (sha256(original) != stock || readfile('/rom' + board) != original)
+		die('NBG7815: unknown board file, leaving Wi-Fi unchanged\n');
+
+	let temp = board + '.nbg7815-new';
+	if (writefile(temp, layout160(original)) != length(original) ||
+	    sha256(readfile(temp)) != wide || !rename(temp, board)) {
+		unlink(temp);
+		die('NBG7815: failed to install 160 MHz board layout\n');
+	}
 }
+
+if (!length(wireless) && writefile(marker, 'ready') != 5)
+	warn('NBG7815: unable to request HE160, using standard defaults\n');
