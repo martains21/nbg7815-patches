@@ -272,14 +272,14 @@ boot
                 self.assertFalse((self.root / "tmp/nbg7815-storage-reboot").exists())
 
     def test_legacy_upper(self) -> None:
-        """Strip stale markers and repair a hidden Dropbear directory only in the staged copy."""
+        """Remove only extroot markers, preserving unrelated files exactly."""
         self.empty_p10()
         for name in (".extroot-default", ".extroot-uuid", "dropbear"):
             self.write("overlay/upper/etc/" + name, "old")
         result = self.migrate()
         self.assertEqual(result.returncode, 0, result.stderr)
         etc = self.volume / "upper/etc"
-        self.assertTrue((etc / "dropbear").is_dir())
+        self.assertEqual((etc / "dropbear").read_text(), "old\n")
         self.assertFalse(list(etc.glob(".extroot-*")))
         self.assertTrue((self.root / "overlay/upper/etc/dropbear").is_file())
 
@@ -292,6 +292,13 @@ boot
         self.assertIn("Expected standard writable OpenWrt loop overlay", result.stderr)
         self.assertEqual((self.root / "commands").read_text().strip(), "")
         self.assertTrue((self.volume / "upper/old").exists())
+
+    def test_no_dropbear_directory(self) -> None:
+        """Leave service directory creation to the installed firmware."""
+        self.empty_p10()
+        result = self.migrate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.volume / "upper/etc/dropbear").exists())
 
     def test_keep_dropbear_keys(self) -> None:
         """An existing restored key directory must survive the handover."""
