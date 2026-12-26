@@ -85,7 +85,9 @@ class ImageTest(unittest.TestCase):
                         (source / name).parent.mkdir(parents=True, exist_ok=True)
                         (source / name).touch()
                     (source / "etc/rc.d").mkdir()
-                    (source / "etc/rc.d/S12nbg7815-storage").symlink_to("../init.d/nbg7815-storage")
+                    for priority, name in (("12", "nbg7815-storage"), ("95", "done"), ("99", "nbg7815-finalize")):
+                        (source / "etc/init.d" / name).touch()
+                        (source / f"etc/rc.d/S{priority}{name}").symlink_to(f"../init.d/{name}")
                 image = root / "root"
                 subprocess.run(["mksquashfs", source, image, "-comp", "xz", "-noappend"],
                                check=True, stdout=subprocess.DEVNULL)

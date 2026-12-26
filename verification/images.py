@@ -66,6 +66,9 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     expect("etc/config/fanctld", daemon)
     service("nbg7815", "98", controls)
     service("nbg7815-storage", "12", storage)
+    service("nbg7815-finalize", "99", storage)
+    if storage:
+        service("done", "95", True)
     service("nbg7815-wifi", "09", "wifi160" in modules)
     expect("etc/init.d/nbg7815-bluetooth", "bluetooth" in modules)
     if not manual_bt:

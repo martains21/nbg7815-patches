@@ -148,6 +148,16 @@ prepare_overlay() {
 	mkdir -m 700 "$stage"
 	mkdir "$stage/work"
 	rsync -aHAX --numeric-ids /overlay/upper/ "$stage/upper/"
+	# Only repair the new copy. Old images could leave whiteouts in place
+	# of the Dropbear directory and extroot markers in the upper layer.
+	local etc="$stage/upper/etc"
+	[ ! -L "$etc" ] || fail "Unexpected etc symlink"
+	mkdir -p "$etc"
+	rm -f "$etc/.extroot-default" "$etc/.extroot-uuid"
+	if [ -L "$etc/dropbear" ] || [ ! -d "$etc/dropbear" ]; then
+		rm -f "$etc/dropbear"
+		mkdir -m 700 "$etc/dropbear"
+	fi
 	# Keep the boot selector on the internal layer only, out of future backups.
 	if [ -n "$legacy" ]; then
 		uci -c "$stage/upper/etc/config" set "fstab.$legacy.enabled=0"

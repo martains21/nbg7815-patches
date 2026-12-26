@@ -8,9 +8,9 @@ boot() {
 	# Do not reboot until the one-shot UCI default has been removed.
 	[ ! -e /etc/uci-defaults/99_nbg7815_storage ] || return 0
 	if /usr/sbin/nbg7815-extroot auto > /tmp/nbg7815-storage.log 2>&1; then
-		logger -t nbg7815-storage "Storage stage complete. Rebooting."
+		# S95done must mark the internal overlay ready before we reboot.
 		sync
-		reboot
+		touch /tmp/nbg7815-storage-reboot
 	else
 		logger -t nbg7815-storage "$(cat /tmp/nbg7815-storage.log)"
 	fi

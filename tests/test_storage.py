@@ -1,5 +1,6 @@
 """Simulate extroot operations entirely inside a disposable directory."""
 
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -125,6 +126,7 @@ config_get() {
 """)
         mock = """
 scenario=$1
+real_rsync=${G5_TEST_LINUX:-0}
 set -- auto
 blkid() {
     case "$3" in
@@ -147,10 +149,18 @@ mount() { echo "$*" >> commands; }
 umount() { :; }
 mktemp() { if [ "$#" = 1 ]; then echo volume; else command mktemp "$@"; fi; }
 rmdir() { if [ "$1" != volume ]; then command rmdir "$1"; fi; }
-rsync() { [ "$scenario" != full ] && cp -R ./overlay/upper "$4"; }
+rsync() {
+    [ "$scenario" != full ] || return 1
+    if [ "$real_rsync" = 1 ]; then
+        command rsync "$@"
+    else
+        cp -R ./overlay/upper "$4"
+    fi
+}
 sync() { :; }
 """
-        return subprocess.run(["sh", "-c", mock + source, "test", scenario],
+        shell = ["busybox", "ash"] if os.getenv("G5_TEST_LINUX") == "1" else ["sh"]
+        return subprocess.run([*shell, "-c", mock + source, "test", scenario],
                               cwd=self.root, capture_output=True, text=True)
 
     def managed_p11(self) -> None:
@@ -228,9 +238,11 @@ boot
         service = Path("modules/storage/etc/init.d/nbg7815-storage").read_text()
         service = service.replace("/tmp/", "./tmp/").replace("/etc/uci-defaults/", "./")
         service = service.replace("/usr/sbin/nbg7815-extroot auto", 'return_code "$1"')
+        late = Path("modules/storage/etc/init.d/nbg7815-finalize").read_text()
         service += """
 return_code() { return "$1"; }
 logger() { :; }
+board_name() { echo zyxel,nbg7815; }
 sync() { :; }
 reboot() { echo reboot; }
 boot 1
@@ -239,12 +251,55 @@ boot 0
 mv 99_nbg7815_storage tmp/.failsafe
 boot 0
 mv tmp/.failsafe inactive
+[ ! -e tmp/nbg7815-storage-reboot ] || exit 10
 boot 0
-mv tmp/nbg7815-storage-firstboot consumed
-boot 0
+[ -f tmp/nbg7815-storage-reboot ] || exit 11
 """
-        result = subprocess.run(["sh", "-c", service], cwd=self.root, capture_output=True, text=True)
-        self.assertEqual(result.stdout, "reboot\n", result.stderr)
+        service += late.replace("/tmp/", "./tmp/").replace("/overlay", "./overlay")
+        service += """
+boot
+boot
+"""
+        for state in (None, "1", "2"):
+            with self.subTest(state=state):
+                marker = self.root / "overlay/.fs_state"
+                marker.unlink(missing_ok=True)
+                if state:
+                    marker.symlink_to(state)
+                result = subprocess.run(["sh", "-c", service], cwd=self.root, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "reboot\n" if state == "2" else "", result.stderr)
+                self.assertFalse((self.root / "tmp/nbg7815-storage-reboot").exists())
+
+    def test_legacy_upper(self) -> None:
+        """Strip stale markers and repair a hidden Dropbear directory only in the staged copy."""
+        self.empty_p10()
+        for name in (".extroot-default", ".extroot-uuid", "dropbear"):
+            self.write("overlay/upper/etc/" + name, "old")
+        result = self.migrate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        etc = self.volume / "upper/etc"
+        self.assertTrue((etc / "dropbear").is_dir())
+        self.assertFalse(list(etc.glob(".extroot-*")))
+        self.assertTrue((self.root / "overlay/upper/etc/dropbear").is_file())
+
+    def test_active_p10(self) -> None:
+        """A running p10 must never enter migration or request another reboot."""
+        self.merged_layout()
+        self.write("proc/mounts", "/dev/mmcblk0p10 /overlay ext4 rw,noatime 0 0")
+        result = self.migrate("legacy")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected standard writable OpenWrt loop overlay", result.stderr)
+        self.assertEqual((self.root / "commands").read_text().strip(), "")
+        self.assertTrue((self.volume / "upper/old").exists())
+
+    def test_keep_dropbear_keys(self) -> None:
+        """An existing restored key directory must survive the handover."""
+        self.merged_layout()
+        self.write("overlay/upper/etc/dropbear/host_key", "preserved")
+        result = self.migrate("legacy")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.volume / "upper/etc/dropbear/host_key").read_text().strip(), "preserved")
 
     def merged_layout(self) -> None:
         """Simulate the exact geometry of the existing merged router."""
