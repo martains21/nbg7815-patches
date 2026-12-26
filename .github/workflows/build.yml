@@ -46,14 +46,14 @@ on:
         type: boolean
         default: true
       steering:
-        description: Packet steering on clean installs (stock for Adaptive)
+        description: Packet steering (all and disabled override Adaptive)
         type: choice
-        options: [stock, all, disabled]
-        default: stock
+        options: [auto, all, disabled]
+        default: auto
       adaptive:
-        description: Experimental adaptive packet steering (requires stock above)
+        description: IRQ-aware Adaptive steering in auto mode
         type: boolean
-        default: false
+        default: true
       softflow:
         description: Software flow offloading on clean installs
         type: boolean
@@ -150,8 +150,8 @@ jobs:
           BLUETOOTH: ${{ github.event_name != 'workflow_dispatch' || inputs.bluetooth }}
           CPUFREQ: ${{ github.event_name != 'workflow_dispatch' || inputs.cpufreq }}
           ETHERNET_DIAG: ${{ github.event_name != 'workflow_dispatch' || inputs.ethernet_diag }}
-          STEERING: ${{ inputs.steering || 'stock' }}
-          ADAPTIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.adaptive }}
+          STEERING: ${{ inputs.steering || 'auto' }}
+          ADAPTIVE: ${{ github.event_name != 'workflow_dispatch' || inputs.adaptive }}
           SOFTFLOW: ${{ github.event_name == 'workflow_dispatch' && inputs.softflow }}
           ATH212: ${{ github.event_name == 'workflow_dispatch' && inputs.ath212 }}
           IDLE800: ${{ github.event_name == 'workflow_dispatch' && inputs.idle800 }}

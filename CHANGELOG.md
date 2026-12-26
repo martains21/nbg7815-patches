@@ -1,3 +1,8 @@
+# 0.9.1 (experimental)
+
+* Enable Adaptive steering by default on NBG7815. Keep explicit all/disabled selections and saved UCI overrides. Disable Adaptive to restore stock automatic steering.
+* Document CPR voltage controls and a proposed one-shot recovery design. No voltage changes.
+
 # 0.9.0 (experimental)
 
 * Enable CPU governor controls and ethtool-full by default. Keep schedutil, stock steering and official radio firmware.

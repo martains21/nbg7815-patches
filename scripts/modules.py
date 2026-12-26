@@ -10,7 +10,7 @@ PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
 SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
-OPT_IN = ("open_wifi", "extended_storage", "pwm", "adaptive", "softflow", "ath212", "idle800")
+OPT_IN = ("open_wifi", "extended_storage", "pwm", "softflow", "ath212", "idle800")
 DEFAULT_ON = ("cpufreq", "ethernet_diag")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
@@ -159,6 +159,21 @@ def required_packages(modules: list[str]) -> list[str]:
     return sorted(set(packages))
 
 
+def steering_module(mode: str, adaptive: str | None) -> str | None:
+    """Select one backend. Keep explicit all/disabled and legacy stock commands."""
+    if adaptive not in (None, "true", "false"):
+        raise ValueError("ADAPTIVE must be true or false")
+    if mode in ("all", "true"):
+        return "steering"
+    if mode == "disabled":
+        return "steering_off"
+    if mode not in ("auto", "stock", "false"):
+        raise ValueError("STEERING must be auto, stock, all or disabled")
+    if adaptive == "true" or (mode == "auto" and adaptive is None):
+        return "adaptive"
+    return None
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check", "apply"])
@@ -166,7 +181,8 @@ if __name__ == "__main__":
     for name in SWITCHES:
         parser.add_argument(f"--{name}", choices=["true", "false"], default="true")
     parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
-    parser.add_argument("--steering", default=os.getenv("STEERING", "stock"))
+    parser.add_argument("--steering", default=os.getenv("STEERING", "auto"))
+    parser.add_argument("--adaptive", default=os.getenv("ADAPTIVE"))
     for name in DEFAULT_ON:
         parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
                             default=os.getenv(name.upper(), "true"))
@@ -183,12 +199,12 @@ if __name__ == "__main__":
             parser.error(f"{name.upper()} must be true or false")
         if value == "true":
             selected.append(name)
-    if options.steering in ("all", "true"):
-        selected.append("steering")
-    elif options.steering == "disabled":
-        selected.append("steering_off")
-    elif options.steering not in ("stock", "false"):
-        parser.error("STEERING must be stock, all or disabled")
+    try:
+        mode = steering_module(options.steering, options.adaptive)
+    except ValueError as error:
+        parser.error(str(error))
+    if mode:
+        selected.append(mode)
     if options.wifi == "160":
         selected.append("wifi160")
     selected.append("region")

@@ -22,7 +22,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-ADAPTIVE, SOFTFLOW, ATH212, IDLE800, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI default to false. STEERING defaults to stock. CPUFREQ and ETHERNET_DIAG default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+SOFTFLOW, ATH212, IDLE800, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI default to false. STEERING defaults to auto. ADAPTIVE, CPUFREQ and ETHERNET_DIAG default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ Check the last requested state with `nbg7815-diag`. A successful command does no
 
 ## Optional performance controls
 
-CPUFREQ exposes governor controls with schedutil as the initial setting. ETHERNET_DIAG adds ethtool-full. STEERING accepts stock, all or disabled. ADAPTIVE=true requires stock and uses an IRQ-aware OpenWrt main backport. SOFTFLOW seeds software flow offload on a new network. ATH212 selects IPQ8074 testing firmware 2.12-01460. IDLE800 adds an experimental CPU operating point. [Options and limitations](docs/build.ru.md). For example:
+CPUFREQ exposes governor controls with schedutil as the initial setting. ETHERNET_DIAG adds ethtool-full. STEERING=auto uses IRQ-aware Adaptive by default. ADAPTIVE=false selects the upstream policy. STEERING=all or disabled takes precedence. SOFTFLOW seeds software flow offload on a new network. ATH212 selects IPQ8074 testing firmware 2.12-01460. IDLE800 adds an experimental CPU operating point. [Options and limitations](docs/build.ru.md). For example:
 
 ```sh
 make build VERSION=25.12.7 CPUFREQ=true STEERING=all

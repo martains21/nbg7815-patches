@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.modules import BASE_FILES, PROFILE, apply_modules
+from scripts.modules import BASE_FILES, PROFILE, apply_modules, steering_module
 
 DTS = "target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts"
 FW = "package/firmware/ath11k-firmware/Makefile"
@@ -36,6 +36,39 @@ class TuningTest(unittest.TestCase):
         self.assertTrue((base / "lib/preinit/82_nbg7815_steering").exists())
         self.assertTrue((base / "usr/libexec/platform/packet-steering.sh").stat().st_mode & 0o111)
         self.assertFalse((base / "etc/uci-defaults/98_nbg7815_steering").exists())
+
+    def test_adaptive_default(self) -> None:
+        """Check automatic builds, explicit opt-out and manual overrides."""
+        self.assertEqual(steering_module("auto", None), "adaptive")
+        self.assertEqual(steering_module("auto", "true"), "adaptive")
+        self.assertIsNone(steering_module("auto", "false"))
+        self.assertIsNone(steering_module("stock", None))
+        self.assertEqual(steering_module("stock", "true"), "adaptive")
+        self.assertEqual(steering_module("all", "true"), "steering")
+        self.assertEqual(steering_module("disabled", "true"), "steering_off")
+        with self.assertRaises(ValueError):
+            steering_module("auto", "bad")
+
+    def test_runtime_policy(self) -> None:
+        """Check UCI precedence and the fallback if the adaptive script returns an error."""
+        script = (ADAPTIVE.parent / "packet-steering.sh").read_text()
+        script = script.replace("/usr/libexec/platform/nbg7815-adaptive.uc", "adaptive")
+        script = script.replace("exec /usr/libexec/network/packet-steering.uc", "stock")
+        script = script.replace("/tmp/sysinfo/board_name", "board")
+        (self.root / "board").write_text("zyxel,nbg7815")
+        script = """
+uci() { echo 256; }
+logger() { :; }
+adaptive() { echo "adaptive $*"; return "$status"; }
+stock() { echo "stock $*"; }
+status=$2
+""" + script
+        for mode, status, expected in (("", "0", "adaptive -l 256"), ("1", "0", "adaptive -l 256 1"),
+                                        ("0", "0", "stock -l 256 0"), ("2", "0", "stock -l 256 2"),
+                                        ("1", "1", "adaptive -l 256 1\nstock -l 256 1")):
+            output = subprocess.check_output(["sh", "-c", script, "test", mode, status],
+                                             cwd=self.root, text=True)
+            self.assertEqual(output.strip(), expected)
 
     def test_modes(self) -> None:
         """Reject contradictory defaults and support explicit RPS disable."""
