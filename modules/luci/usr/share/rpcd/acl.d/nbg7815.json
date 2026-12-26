@@ -6,6 +6,9 @@
       "ubus": { "file": ["exec"] },
       "file": { "/usr/libexec/nbg7815-cooling": ["exec"] }
     },
-    "write": { "uci": ["nbg7815"] }
+    "write": {
+      "uci": ["nbg7815"],
+      "file": { "/usr/libexec/nbg7815-bt": ["exec"] }
+    }
   }
 }

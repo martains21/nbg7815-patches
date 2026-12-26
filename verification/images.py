@@ -41,7 +41,7 @@ def check_size(kernel: int, root: int) -> None:
 
 
 def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bool = False,
-                manual_bt: bool = True) -> None:
+                manual_bt: bool = True, bluez: bool = False) -> None:
     """Match the selected modules and startup links to the actual SquashFS listing."""
     def expect(path: str, enabled: bool) -> None:
         """Reject missing features and unexpected opt-in features."""
@@ -54,6 +54,10 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
         expect(f"etc/rc.d/S{priority}{name}", enabled)
 
     controls = bool(modules.intersection(("led", "fan", "cpufreq")))
+    controls |= bluez and "luci" in modules
+    if bluez:
+        for path in ("usr/bin/bluetoothctl", "usr/bin/bluetoothd", "usr/libexec/nbg7815-bt"):
+            expect(path, True)
     storage = "extended_storage" in modules
     daemon = "fan" in modules and "pwm" not in modules and not legacy_gpio
     service("fanctld", "95", daemon)
@@ -136,7 +140,7 @@ def verify(directory: Path, revision: str) -> None:
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
-                    manual_bt="Bluetooth startup: manual" in report)
+                    manual_bt="Bluetooth startup: manual" in report, bluez="bluez-daemon" in dependencies)
         if ("usr/share/luci/menu.d/nbg7815.json" in paths and
                 "usr/lib/lua/luci/i18n/nbg7815.ru.lmo" not in paths):
             raise ValueError("Missing Armor G5 Russian translation")

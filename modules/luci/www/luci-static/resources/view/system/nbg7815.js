@@ -62,6 +62,83 @@ function liveCooling() {
 	return panel;
 }
 
+// Device names are untrusted radio data. Display them only as plain text.
+function bluetoothDevices(output) {
+	const devices = new Map();
+	for (const line of output.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
+		const match = /^Device ((?:[0-9A-F]{2}:){5}[0-9A-F]{2})(?: (.*))?$/i.exec(line);
+		if (match) devices.set(match[1].toUpperCase(), (match[2] || '').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, ''));
+	}
+	return devices;
+}
+
+function bluetoothPanel() {
+	const panel = E('section', { class: 'cbi-section' });
+	const body = E('div', {});
+	panel.appendChild(E('h3', {}, 'Bluetooth · CSR8811'));
+	panel.appendChild(body);
+	const errors = {
+		on: _('Could not start Bluetooth. Check the system log.'),
+		off: _('Could not stop Bluetooth.'),
+		scan: _('Discovery failed. Check the adapter and try again.'),
+		pair: _('Pairing failed. Check pairing mode. For PIN or passkey prompts use bluetoothctl over SSH.'),
+		remove: _('Could not forget the device.')
+	};
+	async function command(...args) {
+		const result = await fs.exec('/usr/libexec/nbg7815-bt', args);
+		if (result.code !== 0) throw new Error();
+		return result.stdout || '';
+	}
+
+	function button(label, action, address) {
+		return E('button', { type: 'button', class: 'btn cbi-button', click: () => {
+			if (address && !window.confirm(label + ' · ' + address + '?')) return;
+			refresh(action, address);
+		} }, label);
+	}
+
+	async function refresh(action, address) {
+		body.replaceChildren(E('p', { class: 'spinning' }, _('Working…')));
+		try {
+			if (action) await command(action, ...(address ? [address] : []));
+			const [state, error] = (await command('status')).trim().split('\n');
+			if (state === 'busy') {
+				window.setTimeout(() => refresh(), 1500);
+				return;
+			}
+			const active = state === 'on';
+			const content = [E('p', {}, active ? _('On') : _('Off'))];
+			if (errors[error]) content.push(E('p', { class: 'alert-message warning' }, errors[error]));
+			if (!active) content.push(button(_('Turn on Bluetooth'), 'on'));
+			if (state !== 'off') content.push(button(_('Turn off Bluetooth'), 'off'));
+			if (active) {
+				content.push(button(_('Scan for 12 seconds'), 'scan'));
+				const all = bluetoothDevices(await command('devices'));
+				const paired = bluetoothDevices(await command('paired'));
+				for (const [mac, name] of paired) all.set(mac, name);
+				content.push(E('p', { class: 'cbi-section-descr' },
+					_('Known devices may be out of range. For PIN or passkey prompts use bluetoothctl over SSH.')));
+				if (!all.size) content.push(E('p', {}, _('No devices found.')));
+				for (const [mac, name] of all) {
+					const label = E('bdi', {});
+					label.textContent = name;
+					content.push(E('div', { class: 'cbi-value' }, [
+						E('div', { class: 'cbi-value-title' }, [label, E('br'), E('code', {}, mac)]),
+						E('div', { class: 'cbi-value-field' }, paired.has(mac)
+							? [E('span', {}, _('Paired') + ' '), button(_('Forget'), 'remove', mac)]
+							: [button(_('Pair'), 'pair', mac)])
+					]));
+				}
+			}
+			body.replaceChildren(...content, button(_('Refresh'), null));
+		} catch {
+			body.replaceChildren(E('p', {}, _('Bluetooth unavailable or access denied.')), button(_('Refresh'), null));
+		}
+	}
+	refresh();
+	return panel;
+}
+
 return view.extend({
 	load() {
 		return uci.load('nbg7815');
@@ -203,7 +280,11 @@ return view.extend({
 			}
 		}
 
-		return map.render().then(node => cooling
-			? E('div', {}, [liveCooling(), node]) : node);
+		return map.render().then(node => {
+			const panels = [];
+			if (cooling) panels.push(liveCooling());
+			if (features.has('bluetooth')) panels.push(bluetoothPanel());
+			return panels.length ? E('div', {}, [...panels, node]) : node;
+		});
 	}
 });

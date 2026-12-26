@@ -49,6 +49,8 @@ class ModulesTest(unittest.TestCase):
                     self.assertEqual("kmod-leds-lp5569" in profile, "led" in modules)
 
                     self.assertEqual("bluez-utils" in profile, "bluetooth" in modules)
+                    self.assertEqual("bluez-daemon" in profile, "bluetooth" in modules)
+                    self.assertEqual((root / BASE_FILES / "usr/libexec/nbg7815-bt").exists(), "bluetooth" in modules)
                     self.assertEqual("ucode-mod-digest" in profile, "wifi160" in modules or "diagnostics" in modules)
                     base = root / BASE_FILES
                     controls = base / "etc/config/nbg7815"
@@ -56,6 +58,7 @@ class ModulesTest(unittest.TestCase):
                     steering = base / "etc/uci-defaults/98_nbg7815_steering"
                     self.assertEqual(steering.exists(), "steering" in modules)
                     hardware = any(name in modules for name in ("fan", "led", "cpufreq"))
+                    hardware |= "bluetooth" in modules and "luci" in modules
                     self.assertEqual(controls.exists(), hardware)
                     if hardware:
                         config = controls.read_text()
@@ -77,7 +80,9 @@ class ModulesTest(unittest.TestCase):
                                          "cpufreq" in modules)
                         self.assertEqual("const daemon = 'yes' === 'yes'" in source, "fan" in modules)
                         acl = json.loads((base / "usr/share/rpcd/acl.d/nbg7815.json").read_text())
-                        self.assertEqual(acl["nbg7815"]["write"], {"uci": ["nbg7815"]})
+                        self.assertEqual(acl["nbg7815"]["write"]["uci"], ["nbg7815"])
+                        self.assertNotIn("/usr/libexec/nbg7815-bt", acl["nbg7815"]["read"]["file"])
+                        self.assertEqual(acl["nbg7815"]["write"]["file"]["/usr/libexec/nbg7815-bt"], ["exec"])
                     diag = root / BASE_FILES / "usr/bin/nbg7815-diag"
                     self.assertEqual(diag.is_file(), "diagnostics" in modules)
                     for feature, service in (("wifi160", "wifi"), ("bluetooth", "bluetooth")):

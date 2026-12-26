@@ -52,3 +52,27 @@ Promise.all([
 	checkForm('fan pwm', ['fan']),
 	checkForm('led', ['bar'])
 ]).catch(error => { console.error(error); process.exitCode = 1; });
+
+const parseDevices = new Function(view.split('return view.extend')[0] + 'return bluetoothDevices;')();
+const address = '01:23:45:67:89:AB';
+const deviceList = parseDevices('\x1b[1;30mDevice ' + address + ' <img onerror=bad>\x1b[0m\nDevice invalid invalid');
+assert.deepEqual([...deviceList], [[address, '<img onerror=bad>']]);
+async function checkBluetooth() {
+	const commands = [];
+	const exec = async (path, args) => {
+		assert.equal(path, '/usr/libexec/nbg7815-bt');
+		commands.push(args);
+		const stdout = { status: 'on', devices: 'Device ' + address + ' <img onerror=bad>', paired: '' };
+		return { code: 0, stdout: stdout[args[0]] };
+	};
+	const panel = new Function('E', '_', 'fs', 'window', view.split('return view.extend')[0] +
+		'return bluetoothPanel();')(E, s => s, { exec }, { confirm: () => true });
+	await new Promise(resolve => setImmediate(resolve));
+	const body = panel.children.at(-1);
+	const device = body.children.find(item => item.attrs.class === 'cbi-value');
+	assert.equal(device.children[0].children[0].textContent, '<img onerror=bad>');
+	device.children[1].children[0].attrs.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(commands[3], ['pair', address]);
+}
+checkBluetooth().catch(error => { console.error(error); process.exitCode = 1; });

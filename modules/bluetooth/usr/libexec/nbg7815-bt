@@ -1,0 +1,68 @@
+#!/bin/sh
+# LuCI bridge for the built-in controller. Only the commands below are public.
+umask 077
+export LC_ALL=C
+service=/etc/init.d/nbg7815-bluetooth
+state=/var/run/nbg7815-bt
+mkdir -p "$state" || exit 1
+
+# Give UART setup and the BlueZ D-Bus adapter time to appear.
+power_on() {
+	[ -d /sys/class/bluetooth/hci0 ] || "$service" start || return 1
+	local left=15
+	while [ "$left" -gt 0 ]; do
+		bluetoothctl --timeout 2 power on | grep -q 'Changing power on succeeded' && return 0
+		bluetoothctl --timeout 2 show | grep -q 'Powered: yes' && return 0
+		sleep 1
+		left=$((left - 1))
+	done
+	return 1
+}
+
+# Stop the UART service even when BlueZ no longer sees the adapter.
+power_off() {
+	bluetoothctl --timeout 3 power off
+	"$service" stop
+}
+
+# Keep long BlueZ operations outside the rpcd request. Serialize changes.
+run_job() {
+	case "$1" in
+		on) power_on ;;
+		off) power_off ;;
+		scan) bluetoothctl --timeout 12 scan on | grep 'Discovery started' >/dev/null ;;
+		pair) bluetoothctl --agent NoInputNoOutput --timeout 30 pair "$2" | grep -q '^Pairing successful' ;;
+		remove) bluetoothctl --timeout 8 remove "$2" | grep -q 'Device has been removed' ;;
+	esac
+}
+
+case "$1" in
+	status)
+		if [ -d "$state/busy" ]; then
+			echo busy
+			exit 0
+		fi
+		if [ ! -d /sys/class/bluetooth/hci0 ]; then
+			echo off
+		elif bluetoothctl --timeout 2 show | grep -q 'Powered: yes'; then
+			echo on
+		else
+			echo down
+		fi
+		[ ! -f "$state/error" ] || cat "$state/error"
+		exit 0 ;;
+	devices) exec bluetoothctl --timeout 2 devices ;;
+	paired) exec bluetoothctl --timeout 2 devices Paired ;;
+	pair|remove)
+		[ "$#" -eq 2 ] && [ "${#2}" -eq 17 ] &&
+			printf '%s\n' "$2" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' || exit 2 ;;
+	on|off|scan) [ "$#" -eq 1 ] || exit 2 ;;
+	*) exit 2 ;;
+esac
+
+mkdir "$state/busy" || exit 3
+rm -f "$state/error"
+(
+	trap 'rmdir "$state/busy"' EXIT
+	run_job "$@" || echo "$1" > "$state/error"
+) </dev/null >/dev/null 2>&1 &

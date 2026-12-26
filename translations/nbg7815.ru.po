@@ -231,3 +231,51 @@ msgstr "Включено в сборку"
 
 msgid "Sensor thresholds"
 msgstr "Пороги датчиков"
+
+msgid "Could not start Bluetooth. Check the system log."
+msgstr "Не удалось запустить Bluetooth. Проверьте системный журнал."
+
+msgid "Could not stop Bluetooth."
+msgstr "Не удалось выключить Bluetooth."
+
+msgid "Discovery failed. Check the adapter and try again."
+msgstr "Ошибка поиска. Проверьте адаптер и повторите попытку."
+
+msgid "Pairing failed. Check pairing mode. For PIN or passkey prompts use bluetoothctl over SSH."
+msgstr "Ошибка сопряжения. Проверьте режим сопряжения устройства. Для ввода PIN или сверки кода используйте bluetoothctl по SSH."
+
+msgid "Could not forget the device."
+msgstr "Не удалось удалить сопряжение."
+
+msgid "Working…"
+msgstr "Выполняется…"
+
+msgid "Turn on Bluetooth"
+msgstr "Включить Bluetooth"
+
+msgid "Turn off Bluetooth"
+msgstr "Выключить Bluetooth"
+
+msgid "Scan for 12 seconds"
+msgstr "Поиск в течение 12 секунд"
+
+msgid "Known devices may be out of range. For PIN or passkey prompts use bluetoothctl over SSH."
+msgstr "Известные устройства могут быть вне зоны действия. Для ввода PIN или сверки кода используйте bluetoothctl по SSH."
+
+msgid "No devices found."
+msgstr "Устройства не найдены."
+
+msgid "Paired"
+msgstr "Сопряжено"
+
+msgid "Forget"
+msgstr "Забыть"
+
+msgid "Pair"
+msgstr "Сопряжение"
+
+msgid "Refresh"
+msgstr "Обновить"
+
+msgid "Bluetooth unavailable or access denied."
+msgstr "Bluetooth недоступен или нет прав доступа."

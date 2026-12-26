@@ -72,6 +72,8 @@ def control_files(modules: list[str], profile: str) -> str:
         sections.append(bar.strip())
     if "cpufreq" in modules:
         sections.append("config cpufreq 'cpu'\n\toption governor 'schedutil'")
+    if "bluetooth" in modules and "luci" in modules:
+        sections.append("config bluetooth 'bluetooth'")
     if not sections:
         return ""
     patch = module_files("controls", controls="\n\n".join(sections) + "\n")
@@ -154,7 +156,7 @@ def required_packages(modules: list[str]) -> list[str]:
     if "pwm" in modules:
         packages.extend(["kmod-gpio-pwm", "kmod-hwmon-pwmfan"])
     if "bluetooth" in modules:
-        packages.extend(["bluez-utils", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
+        packages.extend(["bluez-utils", "bluez-daemon", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
     if "wifi160" in modules or "diagnostics" in modules:
         packages.extend(["ucode-mod-fs", "ucode-mod-digest"])
     return sorted(set(packages))

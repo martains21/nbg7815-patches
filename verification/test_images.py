@@ -27,6 +27,15 @@ class ImageTest(unittest.TestCase):
             check_files(paths, {"bluetooth"}, False)
         check_files(paths, {"bluetooth"}, False, manual_bt=False)
 
+    def test_bluetooth_management(self) -> None:
+        """Reject an incomplete BlueZ management stack."""
+        paths = {"etc/init.d/nbg7815-bluetooth", "usr/bin/bluetoothctl",
+                 "usr/bin/bluetoothd", "usr/libexec/nbg7815-bt"}
+        check_files(paths, {"bluetooth"}, False, bluez=True)
+        for path in paths:
+            with self.assertRaises(ValueError):
+                check_files(paths - {path}, {"bluetooth"}, False, bluez=True)
+
     def test_variant(self) -> None:
         """Missing startup links and unexpected privileged hooks must fail."""
         for paths, modules in (({"lib/nbg7815-merge.sh"}, set()),
