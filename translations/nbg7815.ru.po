@@ -142,5 +142,83 @@ msgstr "Длительность свечения и паузы"
 msgid "Steady"
 msgstr "Без мигания"
 
-msgid "Overrides set the start temperature in °C. Leave blank for profile defaults. The default hysteresis is 5 °C."
-msgstr "Задайте порог включения в °C или оставьте поле пустым для выбора по профилю. Гистерезис по умолчанию 5 °C."
+msgid "On"
+msgstr "Включён"
+
+msgid "Off"
+msgstr "Выключен"
+
+msgid "Start threshold reached"
+msgstr "Достигнут порог включения"
+
+msgid "Emergency cooling at 85 °C"
+msgstr "Аварийное охлаждение от 85 °C"
+
+msgid "Sensor failure"
+msgstr "Отказ датчика"
+
+msgid "Waiting for a valid reading"
+msgstr "Ожидание достоверного показания"
+
+msgid "High readings"
+msgstr "Замеры выше порога"
+
+msgid "Cool readings"
+msgstr "Замеры ниже порога"
+
+msgid "Still above stop threshold"
+msgstr "Температура выше порога выключения"
+
+msgid "Minimum run time"
+msgstr "Выдержка после включения"
+
+msgid "No cooling requested"
+msgstr "Охлаждение не требуется"
+
+msgid "Kernel control"
+msgstr "Управление ядром"
+
+msgid "No current controller data"
+msgstr "Нет свежих данных контроллера"
+
+msgid "Fan command"
+msgstr "Команда вентилятора"
+
+msgid "Unknown"
+msgstr "Неизвестно"
+
+msgid "Started by"
+msgstr "Причина запуска"
+
+msgid "Service startup"
+msgstr "Запуск службы"
+
+msgid "Minimum run time left"
+msgstr "До окончания выдержки"
+
+msgid "Live cooling"
+msgstr "Охлаждение в реальном времени"
+
+msgid "Updates every 5 seconds. The command does not measure fan RPM."
+msgstr "Обновление каждые 5 секунд. Показана команда управления. Обороты вентилятора не измеряются."
+
+msgid "Sensor"
+msgstr "Датчик"
+
+msgid "Temperature"
+msgstr "Температура"
+
+msgid "Stop"
+msgstr "Выключение"
+
+msgid "Reading sensors…"
+msgstr "Чтение датчиков…"
+
+msgid "Cooling data unavailable"
+msgstr "Нет данных об охлаждении"
+
+msgid "Start / stop in °C. Blank fields follow the profile. A custom start alone uses the profile hysteresis."
+msgstr "Пороги в °C. Пустые поля берутся из профиля. Если задан только порог включения, применяется гистерезис профиля."
+
+msgid "Stop must be below start"
+msgstr "Порог выключения должен быть ниже порога включения"

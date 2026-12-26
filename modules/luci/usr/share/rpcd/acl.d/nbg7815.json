@@ -1,7 +1,11 @@
 {
   "nbg7815": {
     "description": "Configure Armor G5 cooling and RGB",
-    "read": { "uci": ["nbg7815"] },
+    "read": {
+      "uci": ["nbg7815"],
+      "ubus": { "file": ["exec"] },
+      "file": { "/usr/libexec/nbg7815-cooling": ["exec"] }
+    },
     "write": { "uci": ["nbg7815"] }
   }
 }

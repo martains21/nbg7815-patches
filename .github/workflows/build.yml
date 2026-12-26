@@ -134,6 +134,7 @@ jobs:
           OPEN_WIFI: ${{ github.event_name == 'workflow_dispatch' && inputs.open_wifi }}
           WIFI: ${{ inputs.wifi || '160' }}
         run: |
+          node tests/test_cooling_ui.js
           make build
           python3 scripts/artifacts.py
       - uses: actions/upload-artifact@v4

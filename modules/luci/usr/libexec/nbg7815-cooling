@@ -1,0 +1,49 @@
+#!/bin/sh
+# Read-only LuCI endpoint. No arguments, writes or control of the fan.
+[ "$#" = 0 ] || exit 1
+read -r now rest < /proc/uptime || exit 1
+now=${now%%.*}
+if [ -x /sbin/fanctld ]; then
+	state=$(fanctl status) || exit 1
+	file=/tmp/nbg7815-cooling
+	if [ -f "$file" ] && [ ! -L "$file" ]; then
+		{
+			read -r stamp command fields || exit 1
+			case "$stamp" in ''|*[!0-9]*) exit 1 ;; esac
+			if [ "$now" -ge "$stamp" ] && [ "$((now - stamp))" -le 15 ] && [ "$state" = "$command" ]; then
+				echo "$stamp $command $fields"
+				cat
+				exit 0
+			fi
+		} < "$file"
+	fi
+	echo "$now $state - stale - 0 0 -"
+	exit 0
+fi
+
+# PWM is controlled by the kernel. A crossed trip is observable, the
+# original trigger may no longer be active during hysteresis.
+state=unknown reason=kernel sensor=- rows=
+for zone in /sys/class/thermal/thermal_zone*; do
+	read -r name 2>/dev/null < "$zone/type" || continue
+	read -r temp 2>/dev/null < "$zone/temp" || continue
+	for link in "$zone"/cdev[0-9]*; do
+		[ -r "$link/type" ] || continue
+		read -r type < "$link/type" || continue
+		[ "$type" = pwm-fan ] || continue
+		read -r id < "${link}_trip_point" || continue
+		trip="$zone/trip_point_$id"
+		read -r kind < "${trip}_type" || continue
+		[ "$kind" = active ] || continue
+		read -r on < "${trip}_temp" || continue
+		read -r hyst < "${trip}_hyst" || continue
+		read -r level < "$link/cur_state" || continue
+		case "$level" in 0) state=disable ;; 1) state=pwm80 ;; 2) state=pwm100 ;; esac
+		rows="$rows
+$name $temp $on $((on - hyst))"
+		if [ "$temp" -ge "$on" ] && [ "$level" != 0 ]; then
+			sensor=$name reason=hot
+		fi
+	done
+done
+printf '%s %s pwm %s %s 0 0 -%s\n' "$now" "$state" "$reason" "$sensor" "$rows"

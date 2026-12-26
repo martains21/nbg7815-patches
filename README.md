@@ -41,13 +41,9 @@ With PWM enabled, the kernel accepts independent full-speed requests from availa
 
 The standard LuCI menu **System → Armor G5 hardware** uses UCI config `/etc/config/nbg7815`. Save & Apply triggers a service reload. The page only includes sections for enabled hardware. Set `LUCI_CONTROLS=false` to omit the menu, view and ACL while keeping CLI control. Standard LuCI packages are unchanged. The extra files are updated with the firmware.
 
-The default fanctld reads the original /etc/config/fanctld (75 °C, 5 °C hysteresis, three consecutive samples, 5 s interval). It also reads optional overrides from nbg7815.fan. GPIO21 starts high. Missing CPU cluster readings trigger cooling. The daemon and kernel PWM controller are mutually exclusive.
+The default fanctld uses Balanced and per-group start/stop thresholds from nbg7815.fan. Every five seconds it samples CPU, NSS, WCSS, ath11k, 10G PHY and board sensors. Three hot samples start cooling. Six cool samples and at least 120 seconds on are required to stop. At 85 °C, loss of the CPU cluster, or three consecutive failures of a discovered sensor, cooling is requested immediately. The legacy fanctld file controls Enabled and Debug only.
 
-| FAN_PROFILE | fanctld default thresholds | PWM CPU start / stop |
-| --- | --- | --- |
-| silent | +3 °C | 75 / 68 °C |
-| balanced | unchanged | 65 / 58 °C |
-| performance | −5 °C | 55 / 48 °C |
+LuCI shows current readings, active limits, fan command, initial trigger and current hold reason. The experimental PWM alternative stays under kernel control and reports its own trips.
 
 See the hardware guide for the thresholds by sensor. An explicit fanctld threshold overrides the profile. Check the command with `fanctl status`. Actual rotation requires separate verification.
 

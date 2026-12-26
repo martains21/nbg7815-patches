@@ -2,124 +2,192 @@
 # Adapted from the NBG7815 fanctld in nbg7815-v25.12.0-patched.
 . /lib/functions.sh
 
-in_range() {
-	case "$1" in ''|*[!0-9]*) return 1 ;; esac
-	[ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
-}
-
-# Explicit per-sensor degrees override the profile and legacy millidegree defaults.
+# Return the start:stop pair in millidegrees. Overrides are integer degrees.
 threshold() {
-	local value
-	config_get value fan "$1"
-	if [ -n "$value" ]; then
-		in_range "$value" 40 85 || return 1
-		echo "$((value * 1000))"
-	else
-		echo "$(($2 + offset))"
-	fi
+	local on off
+	config_get on fan "$1" "$2"
+	config_get off fan "${1}_off"
+	case "$on" in [4-7][0-9]|8[0-5]) ;; *) return 1 ;; esac
+	[ -n "$off" ] || off=$((on - gap))
+	case "$off" in [3-7][0-9]|8[0-4]) ;; *) return 1 ;; esac
+	[ "$off" -lt "$on" ] || return 1
+	echo "$((on * 1000)):$((off * 1000))"
 }
 
 load_config() {
-	local profile offset
+	local gap
 	config_load fanctld || return 1
-	config_get delay config Delay 5
-	config_get hit_level config Hits 3
-	config_get temp_trip config Temp 75000
-	config_get temp_hyst config Hyst 5000
 	config_get debug config Debug 0
-	in_range "$delay" 1 30 && in_range "$hit_level" 1 10 &&
-		in_range "$temp_trip" 50000 80000 && in_range "$temp_hyst" 1000 15000 || return 1
 	config_load nbg7815 || return 1
 	config_get profile fan profile balanced
+	# CPU, NSS, WCSS, phy0, phy1, AQR113C, TMP103, hysteresis.
 	case "$profile" in
-		silent) offset=3000 ;;
-		balanced) offset=0 ;;
-		performance) offset=-5000 ;;
+		silent)      set -- 78 79 78 80 78 80 68 4 ;;
+		balanced)    set -- 75 76 75 78 75 77 65 3 ;;
+		performance) set -- 70 71 70 73 70 72 60 5 ;;
 		*) return 1 ;;
 	esac
-	cpu=$(threshold cpu "$temp_trip") || return 1
-	nss=$(threshold nss "$temp_trip") || return 1
-	wcss=$(threshold wcss "$temp_trip") || return 1
-	wifi0=$(threshold wifi0 "$((temp_trip + 2000))") || return 1
-	wifi1=$(threshold wifi1 "$temp_trip") || return 1
-	aqr=$(threshold aqr "$((temp_trip + 2000))") || return 1
-	board=$(threshold board 65000) || return 1
+	gap=$8
+	cpu=$(threshold cpu "$1") || return 1
+	nss=$(threshold nss "$2") || return 1
+	wcss=$(threshold wcss "$3") || return 1
+	wifi0=$(threshold wifi0 "$4") || return 1
+	wifi1=$(threshold wifi1 "$5") || return 1
+	aqr=$(threshold aqr "$6") || return 1
+	board=$(threshold board "$7") || return 1
 }
 
-# One hot reading requests cooling. Only a complete cool set releases it.
+# Missing optional sensors matter only after discovery. Count failures per sensor.
+missing() {
+	local id="$1"
+	bad="$bad $id"
+	rows="$rows
+$id - - -"
+	case " $last_bad " in
+		*" $id "*) repeated="$repeated $id" ;;
+	esac
+	case " $last_repeated " in
+		*" $id "*) fault=$id ;;
+	esac
+	[ "$id" != cluster-thermal ] || fault=$id
+}
+
 sample() {
-	local value
-	if ! read -r value < "$1"; then fault=1; return; fi
-	if ! in_range "$value" 1 150000; then fault=1; return; fi
-	if [ "$value" -ge "$2" ]; then hot=1; reason="$1=$value"; fi
-	if [ "$value" -gt "$(($2 - temp_hyst))" ]; then cool=0; fi
-	if [ "$value" -ge 90000 ]; then urgent=1; fi
+	local id="$1" file="$2" on="${3%:*}" off="${3#*:}" value
+	seen="$seen $id"
+	if ! read -r value 2>/dev/null < "$file"; then missing "$id"; return; fi
+	case "$value" in ''|*[!0-9]*|???????*) missing "$id"; return ;; esac
+	if [ "$value" -le 0 ] || [ "$value" -gt 150000 ]; then missing "$id"; return; fi
+	rows="$rows
+$id $value $on $off"
+	if [ "$value" -ge 85000 ] && [ "$value" -gt "$peak" ]; then
+		urgent=$id peak=$value
+	fi
+	if [ "$value" -ge "$on" ] && [ "$((value - on))" -gt "$excess" ]; then
+		hot=$id excess=$((value - on))
+	fi
+	if [ "$value" -gt "$off" ] && [ "$((value - off))" -gt "$margin" ]; then
+		hold=$id margin=$((value - off))
+	fi
 }
 
 check_temps() {
-	local zone name hw file path limit cluster=0
-	hot=0 cool=1 fault=0 urgent=0 reason=
+	local zone name hw file path limit id
+	hot= hold= fault= urgent= rows= seen= bad= repeated=
+	peak=0 margin=0 excess=-1
 	for zone in /sys/class/thermal/thermal_zone*; do
-		read -r name < "$zone/type" 2>/dev/null || continue
+		read -r name 2>/dev/null < "$zone/type" || continue
 		case "$name" in
-			cluster-thermal) limit=$cpu; cluster=1 ;;
-			cpu[0-9]*-thermal) limit=$cpu ;;
+			cluster-thermal|cpu[0-9]*-thermal) limit=$cpu ;;
 			nss*-thermal) limit=$nss ;;
 			wcss-*-thermal) limit=$wcss ;;
 			aqr113c-thermal|g5-10g) limit=$aqr ;;
 			tmp103-board|g5-board|g5-aux) limit=$board ;;
 			*) continue ;;
 		esac
-		sample "$zone/temp" "$limit"
+		sample "$name" "$zone/temp" "$limit"
 	done
-	[ "$cluster" = 1 ] || fault=1
 	for hw in /sys/class/hwmon/hwmon*; do
-		read -r name < "$hw/name" 2>/dev/null || continue
+		read -r name 2>/dev/null < "$hw/name" || continue
 		case "$name" in
-			tmp103) limit=$board ;;
-			90000mdio108|aqr*|aquantia*) limit=$aqr ;;
+			tmp103) limit=$board; id="TMP103-${hw##*/}" ;;
+			90000mdio108|aqr*|aquantia*) limit=$aqr; id=10G ;;
 			ath11k_hwmon)
 				path=$(readlink -f "$hw")
 				case "$path/" in
-					*/phy0/*) limit=$wifi0 ;;
-					*/phy1/*) limit=$wifi1 ;;
-					*) limit=$wcss ;;
+					*/phy0/*) limit=$wifi0; id=phy0 ;;
+					*/phy1/*) limit=$wifi1; id=phy1 ;;
+					*) limit=$wcss; id="ath11k-${hw##*/}" ;;
 				esac ;;
 			*) continue ;;
 		esac
 		for file in "$hw"/temp*_input; do
-			[ -f "$file" ] && sample "$file" "$limit"
+			[ -f "$file" ] || continue
+			case "${file##*/}" in
+				temp1_input) sample "$id" "$file" "$limit" ;;
+				*) sample "$id-${file##*/}" "$file" "$limit" ;;
+			esac
 		done
 	done
+	for id in $known; do
+		case " $seen " in *" $id "*) continue ;; esac
+		missing "$id"
+		seen="$seen $id"
+	done
+	known=$seen last_bad=$bad last_repeated=$repeated
+}
+
+# Use monotonic time so clock synchronization never shortens a cooling cycle.
+uptime_seconds() {
+	local seconds rest
+	read -r seconds rest < /proc/uptime || return 1
+	now=${seconds%%.*}
+}
+
+# Publish one atomic read-only snapshot for LuCI. No flash writes.
+publish() {
+	local temp
+	temp=$(mktemp /tmp/nbg7815-cooling.XXXXXX) || return 1
+	printf '%s %s %s %s %s %s %s %s%s\n' "$now" "$state" "$profile" "$reason" \
+		"${sensor:--}" "$remaining" "$progress" "$trigger" "$rows" > "$temp" &&
+		mv -f "$temp" /tmp/nbg7815-cooling
 }
 
 update_fan() {
-	local state action=
+	local state action= reason=idle sensor= progress=0 remaining=0
 	check_temps
+	uptime_seconds || return 1
 	state=$(fanctl status) || return 1
-	if [ "$fault" = 1 ] || [ "$urgent" = 1 ]; then
-		trip_hits=0 clr_hits=0
-		action=start
-	elif [ "$hot" = 1 ]; then
-		trip_hits=$((trip_hits + 1)) clr_hits=0
-		[ "$trip_hits" -ge "$hit_level" ] && action=start
-	elif [ "$cool" = 1 ]; then
-		clr_hits=$((clr_hits + 1)) trip_hits=0
-		[ "$clr_hits" -ge "$hit_level" ] && action=stop
+	if [ "$state" = enable ]; then
+		[ -n "$started" ] || started=$now
+		remaining=$((started + 120 - now))
+		[ "$remaining" -ge 0 ] || remaining=0
 	else
-		trip_hits=0 clr_hits=0
+		started= trigger=-
 	fi
-	if [ "$fault" = 1 ]; then
+	if [ -n "$urgent$fault" ]; then
+		trip_hits=0 clr_hits=0 action=start
+		if [ -n "$urgent" ]; then reason=emergency sensor=$urgent
+		else reason=fault sensor=$fault; fi
+	elif [ -n "$hot" ]; then
+		trip_hits=$((trip_hits + 1)) clr_hits=0 sensor=$hot
+		if [ "$state" = enable ] || [ "$trip_hits" -ge 3 ]; then
+			reason=hot action=start
+		else
+			reason=warming progress=$trip_hits
+		fi
+	elif [ -n "$hold$bad" ]; then
+		trip_hits=0 clr_hits=0
+		if [ -n "$bad" ]; then reason=invalid; sensor=${bad# }; sensor=${sensor%% *}
+		elif [ "$state" = enable ]; then reason=hysteresis sensor=$hold; fi
+	else
+		trip_hits=0
+		if [ "$state" = enable ]; then
+			[ "$clr_hits" -ge 6 ] || clr_hits=$((clr_hits + 1))
+			if [ "$remaining" -gt 0 ]; then reason=minimum
+			elif [ "$clr_hits" -lt 6 ]; then reason=cooling progress=$clr_hits
+			else action=stop; fi
+		else
+			clr_hits=0
+		fi
+	fi
+	if [ -n "$fault" ]; then
 		touch /tmp/nbg7815-fan-error
 	elif [ -f /tmp/nbg7815-fan-error ]; then
 		rm -f /tmp/nbg7815-fan-error
 	fi
-	[ "$debug" = 1 ] && logger -t fanctld "state=$state hot=$hot cool=$cool fault=$fault $reason"
 	case "$state:$action" in
-		disable:start|enable:stop)
-			fanctl "$action" || return 1
-			logger -t fanctld "Fan $action fault=$fault $reason" ;;
+		disable:start)
+			fanctl start || return 1
+			started=$now remaining=120 trigger=$sensor state=enable
+			logger -t fanctld "Fan start: $reason $sensor" ;;
+		enable:stop)
+			fanctl stop || return 1
+			started= trigger=- state=disable
+			logger -t fanctld "Fan stop: all sensors cool" ;;
 	esac
+	[ "$debug" = 1 ] && logger -t fanctld "state=$state reason=$reason sensor=$sensor"
+	publish || logger -t fanctld "Failed to write telemetry"
 	return 0
 }
 
@@ -127,10 +195,11 @@ main() {
 	trap 'fanctl start' EXIT
 	trap 'exit 0' INT TERM
 	load_config || { touch /tmp/nbg7815-fan-error; return 1; }
-	trip_hits=0 clr_hits=0
+	trip_hits=0 clr_hits=0 started= trigger=boot
+	known=cluster-thermal last_bad= last_repeated=
 	while true; do
 		update_fan || return 1
-		sleep "$delay"
+		sleep 5
 	done
 }
 main "$@"

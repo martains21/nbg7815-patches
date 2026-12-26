@@ -2,6 +2,65 @@
 'require view';
 'require form';
 'require uci';
+'require fs';
+'require poll';
+
+function showCooling(panel, text) {
+	const [header, ...rows] = text.trim().split('\n');
+	const [, state, profile, reason, sensor, remaining, progress, trigger] = header.split(' ');
+	const states = { enable: _('On'), disable: _('Off'), pwm80: 'PWM 80%', pwm100: 'PWM 100%' };
+	const reasons = {
+		hot: _('Start threshold reached'), emergency: _('Emergency cooling at 85 °C'),
+		fault: _('Sensor failure'), invalid: _('Waiting for a valid reading'),
+		warming: _('High readings') + ' ' + progress + '/3',
+		cooling: _('Cool readings') + ' ' + progress + '/6',
+		hysteresis: _('Still above stop threshold'), minimum: _('Minimum run time'),
+		idle: _('No cooling requested'), kernel: _('Kernel control'),
+		stale: _('No current controller data')
+	};
+	const profiles = { balanced: _('Balanced'), silent: _('Silent'), performance: _('Performance'), pwm: 'PWM' };
+	const items = [E('strong', {}, _('Fan command') + ' · ' + (states[state] || _('Unknown')))];
+	if (profiles[profile]) items.push(E('span', {}, profiles[profile]));
+	items.push(E('span', {}, (reasons[reason] || _('Unknown')) + (sensor && sensor !== '-' ? ' · ' + sensor : '')));
+	if (state === 'enable' && trigger && trigger !== '-')
+		items.push(E('span', {}, _('Started by') + ' · ' + (trigger === 'boot' ? _('Service startup') : trigger)));
+	if (+remaining > 0) items.push(E('span', {}, _('Minimum run time left') + ' · ' + remaining + ' s'));
+	const content = [
+		E('h3', {}, _('Live cooling')),
+		E('div', { style: 'display:flex;flex-wrap:wrap;gap:.5em 1.5em;margin-bottom:.6em' }, items),
+		E('p', { class: 'cbi-section-descr' }, _('Updates every 5 seconds. The command does not measure fan RPM.'))
+	];
+	if (rows.length) {
+		const table = E('table', { class: 'table' }, [
+			E('tr', { class: 'tr table-titles' }, [_('Sensor'), _('Temperature'), _('Start'), _('Stop')].map(
+				title => E('th', { class: 'th' }, title)))
+		]);
+		const degrees = value => Number.isFinite(+value) ? (+value / 1000).toFixed(1) + ' °C' : '—';
+		for (const row of rows) {
+			const [id, value, on, off] = row.split(' ');
+			const high = +value >= +on;
+			table.appendChild(E('tr', { class: 'tr' }, [
+				E('td', { class: 'td' }, id),
+				E('td', { class: 'td' }, [E(high ? 'strong' : 'span', {}, degrees(value))]),
+				E('td', { class: 'td' }, degrees(on)),
+				E('td', { class: 'td' }, degrees(off))
+			]));
+		}
+		content.push(table);
+	}
+	panel.replaceChildren(...content);
+}
+
+function liveCooling() {
+	const panel = E('section', { class: 'cbi-section' }, _('Reading sensors…'));
+	const refresh = () => fs.exec('/usr/libexec/nbg7815-cooling', []).then(result => {
+		if (result.code !== 0 || !result.stdout) throw new Error();
+		showCooling(panel, result.stdout);
+	}).catch(() => { panel.textContent = _('Cooling data unavailable'); });
+	refresh();
+	poll.add(refresh, 5);
+	return panel;
+}
 
 return view.extend({
 	load() {
@@ -24,21 +83,28 @@ return view.extend({
 			const fan = map.section(form.NamedSection, 'fan', 'cooling', _('Cooling'));
 			const daemon = '@FANCTLD@' === 'yes';
 			const profile = fan.option(form.ListValue, 'profile', _('Fan profile'),
-				daemon ? _('Overrides set the start temperature in °C. Leave blank for profile defaults. The default hysteresis is 5 °C.') :
+				daemon ? _('Start / stop in °C. Blank fields follow the profile. A custom start alone uses the profile hysteresis.') :
 				_('CPU on / off thresholds are shown below. Board sensors (60 / 53 °C), 10G PHY (70 / 63 °C), Wi-Fi and NSS (75 / 68 °C) can independently request full speed when available.'));
-			profile.value('silent', _('Silent') + (daemon ? ' (+3 °C)' : ' (75 / 68 °C)'));
-			profile.value('balanced', _('Balanced') + (daemon ? ' (+0 °C)' : ' (65 / 58 °C)'));
-			profile.value('performance', _('Performance') + (daemon ? ' (-5 °C)' : ' (55 / 48 °C)'));
+			profile.value('silent', _('Silent') + (daemon ? ' (78 / 74 °C CPU)' : ' (75 / 68 °C)'));
+			profile.value('balanced', _('Balanced') + (daemon ? ' (75 / 72 °C CPU)' : ' (65 / 58 °C)'));
+			profile.value('performance', _('Performance') + (daemon ? ' (70 / 65 °C CPU)' : ' (55 / 48 °C)'));
 			profile.rmempty = false;
 			if (daemon) {
-				for (const [key, label] of [
-					['cpu', 'CPU'], ['nss', 'NSS'], ['wcss', 'WCSS'],
-					['wifi0', 'ath11k phy0'], ['wifi1', 'ath11k phy1'],
-					['aqr', '10G PHY'], ['board', 'TMP103']
+				for (const [key, label, silent, balanced, performance] of [
+					['cpu', 'CPU', 78, 75, 70], ['nss', 'NSS', 79, 76, 71], ['wcss', 'WCSS', 78, 75, 70],
+					['wifi0', 'ath11k phy0', 80, 78, 73], ['wifi1', 'ath11k phy1', 78, 75, 70],
+					['aqr', '10G PHY', 80, 77, 72], ['board', 'TMP103', 68, 65, 60]
 				]) {
-					const limit = fan.option(form.Value, key, label + ' (°C)');
-					limit.datatype = 'and(uinteger,range(40,85))';
-					limit.rmempty = true;
+					const start = fan.option(form.Value, key, label + ' · ' + _('Start') + ' (°C)');
+					const stop = fan.option(form.Value, key + '_off', label + ' · ' + _('Stop') + ' (°C)');
+					start.datatype = 'and(uinteger,range(40,85))';
+					stop.datatype = 'and(uinteger,range(30,84))';
+					start.rmempty = stop.rmempty = true;
+					const defaults = { silent, balanced, performance };
+					stop.validate = (section, value) => {
+						const on = +(start.formvalue(section) || defaults[profile.formvalue(section)] || balanced);
+						return !value || +value < on || _('Stop must be below start');
+					};
 				}
 			}
 		}
@@ -125,6 +191,7 @@ return view.extend({
 			}
 		}
 
-		return map.render();
+		return map.render().then(node => uci.get('nbg7815', 'fan')
+			? E('div', {}, [liveCooling(), node]) : node);
 	}
 });

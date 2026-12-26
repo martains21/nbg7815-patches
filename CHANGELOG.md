@@ -1,3 +1,8 @@
+# 0.6.0 (experimental)
+
+* Balanced by default, three multi-sensor profiles, individual start/stop settings, minimum run time and sensor fault handling.
+* Live LuCI temperatures, commanded fan state and cooling reasons, with separate read-only kernel PWM reporting.
+
 # 0.5.0 (experimental)
 
 * Restore fanctld for GPIO with direct ath11k and TMP103 readings, consecutive samples and LuCI thresholds.
