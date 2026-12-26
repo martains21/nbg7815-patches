@@ -130,7 +130,7 @@ def verify(directory: Path, revision: str) -> None:
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies)
-        if ("RUSSIAN=true" in report and "usr/share/luci/menu.d/nbg7815.json" in paths and
+        if ("usr/share/luci/menu.d/nbg7815.json" in paths and
                 "usr/lib/lua/luci/i18n/nbg7815.ru.lmo" not in paths):
             raise ValueError("Missing Armor G5 Russian translation")
         if "ath212" in modules:

@@ -24,8 +24,7 @@ def settings() -> list[str]:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", package):
             raise ValueError(f"Invalid EXTRA_PACKAGES name: {package!r}")
     options = [f"CONFIG_PACKAGE_{package}=y" for package in packages]
-    if enabled("RUSSIAN"):
-        options.extend(["CONFIG_LUCI_LANG_ru=y", "CONFIG_PACKAGE_luci-i18n-base-ru=y"])
+    options.extend(["CONFIG_LUCI_LANG_ru=y", "CONFIG_PACKAGE_luci-i18n-base-ru=y"])
     if enabled("EXTENDED_STORAGE"):
         options.extend(["CONFIG_RSYNC_xattr=y", "CONFIG_RSYNC_acl=y"])
     return options
@@ -77,11 +76,23 @@ def install_translation(root: Path) -> None:
         raise ValueError("Missing compiled Armor G5 Russian translation")
 
 
+def set_default_language(root: Path) -> None:
+    """Set English in the packaged LuCI defaults, leaving restored UCI settings intact."""
+    path = root / "feeds/luci/modules/luci-base/root/etc/config/luci"
+    config, count = re.subn(
+        r"""(?m)^([ \t]*option[ \t]+lang[ \t]+)['"]?(?:auto|en)['"]?[ \t]*$""",
+        r"\1'en'", path.read_text()
+    )
+    if count != 1:
+        raise ValueError(f"Expected one LuCI language default in {path}")
+    path.write_text(config)
+
+
 def configure(root: Path) -> None:
     """Append optional settings and install personal files only on local builds."""
     options = settings()
-    if enabled("RUSSIAN"):
-        install_translation(root)
+    set_default_language(root)
+    install_translation(root)
     if enabled("PERSONAL"):
         if os.getenv("GITHUB_ACTIONS"):
             raise ValueError("PERSONAL is restricted to local builds")

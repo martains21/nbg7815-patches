@@ -87,10 +87,6 @@ on:
         description: Merge factory p10+p11 (rewrites GPT, two reboots) or reuse merged p10
         type: boolean
         default: false
-      russian:
-        description: Include Russian LuCI translations
-        type: boolean
-        default: false
       extra_packages:
         description: Additional OpenWrt package names separated by spaces
         type: string
@@ -140,7 +136,6 @@ jobs:
           G5_REPORT: dist/modules.txt
           PWM: ${{ github.event_name == 'workflow_dispatch' && inputs.pwm }}
           EXTENDED_STORAGE: ${{ matrix.storage }}
-          RUSSIAN: ${{ github.event_name == 'workflow_dispatch' && inputs.russian }}
           EXTRA_PACKAGES: ${{ inputs.extra_packages }}
           LED: ${{ github.event_name != 'workflow_dispatch' || inputs.led }}
           FAN: ${{ github.event_name != 'workflow_dispatch' || inputs.fan }}

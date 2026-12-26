@@ -37,6 +37,9 @@ copy_stock_psr
         with TemporaryDirectory() as temp:
             root = Path(temp)
             target = root / "files/etc/bluetooth"
+            luci = root / "feeds/luci/modules/luci-base/root/etc/config/luci"
+            luci.parent.mkdir(parents=True)
+            luci.write_text("config core main\n\toption lang auto\n")
             configure(root)
             self.assertFalse(target.exists())
             service = root / "target/linux/qualcommax/ipq807x/base-files/etc/init.d/nbg7815-bluetooth"

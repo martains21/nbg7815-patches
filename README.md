@@ -9,7 +9,7 @@ Use **Run workflow** with the default stable release or a numbered version. Sche
 
 `PWM=true` requires FAN. This experimental alternative uses Linux pwm-gpio on GPIO21 at 25 kHz and pwm-fan with kernel thermal states 0/204/255. Full duty starts at 80 °C with 5 °C hysteresis. GPIO reference from [shaggitza](https://github.com/shaggitza/nbg7815-nss-builds). Confirm reliable spin-up on hardware before use. The normal GPIO fan is the default.
 
-**`EXTENDED_STORAGE=true` rewrites GPT on compatible factory layouts.** It copies p11 files to p10, removes partition 11 and grows ext4 on p10 to approximately 3.38 GiB across two additional reboots. Existing merged p10 is reused without repartitioning. Back up the entire device externally first. Select it again on upgrades. After a verified extroot boot the temporary previous upper and work directories are removed. Back up files outside sysupgrade coverage before upgrading. See [storage and recovery](docs/storage.ru.md). `RUSSIAN=true` includes Russian LuCI translations. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
+**`EXTENDED_STORAGE=true` rewrites GPT on compatible factory layouts.** It copies p11 files to p10, removes partition 11 and grows ext4 on p10 to approximately 3.38 GiB across two additional reboots. Existing merged p10 is reused without repartitioning. Back up the entire device externally first. Select it again on upgrades. After a verified extroot boot the temporary previous upper and work directories are removed. Back up files outside sysupgrade coverage before upgrading. See [storage and recovery](docs/storage.ru.md). LuCI includes English (default) and Russian. Choose the language under System → System → Language and Style. `EXTRA_PACKAGES="htop curl"` selects additional feed packages. `PERSONAL=true` copies local ignored personal/files into the image only outside Actions. Keep private builds private. Project code is GPL-2.0-only unless individually marked otherwise. Upstream licenses and credits apply to imported files.
 
 ## Experimental backports for OpenWrt 25.12.7
 
@@ -22,7 +22,7 @@ make check OPENWRT_DIR=/path/to/openwrt
 make apply OPENWRT_DIR=/path/to/openwrt
 ```
 
-SOFTFLOW, ATH212, PWM, EXTENDED_STORAGE, RUSSIAN, PERSONAL and OPEN_WIFI default to false. STEERING defaults to auto. ADAPTIVE, IDLE800, CPUFREQ and ETHERNET_DIAG default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
+SOFTFLOW, ATH212, PWM, EXTENDED_STORAGE, PERSONAL and OPEN_WIFI default to false. STEERING defaults to auto. ADAPTIVE, IDLE800, CPUFREQ and ETHERNET_DIAG default to true. WIFI defaults to 160. Use e.g. `LED=false` on both commands to omit the LED backport. The check is read-only. Conflicts stop the operation. Run `make defconfig` in OpenWrt after selecting the NBG7815 target to pick up its package defaults.
 
 | Option | Board change | OpenWrt sources |
 | --- | --- | --- |
