@@ -7,3 +7,5 @@ __pycache__/
 /dist/
 
 *.psr
+!/vendor/nbg7815/csr8x11-a12-bt4.2-patch.psr
+!/vendor/nbg7815/csr8x11-coex.psr

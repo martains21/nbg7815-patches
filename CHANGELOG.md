@@ -1,3 +1,7 @@
+# 0.7.1 (experimental)
+
+* Include the verified CSR8811 pair from vendor/nbg7815 in Bluetooth builds and check both paths in Actions artifacts.
+
 # 0.7.0 (experimental)
 
 * Support local-only embedding of a verified CSR8811 PSR pair without an inactive OEM slot. Document SSH installation for public builds.

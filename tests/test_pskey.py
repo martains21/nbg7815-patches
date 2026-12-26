@@ -1,11 +1,10 @@
 """Exercise Bluetooth key selection without opening a UART or partition."""
 
-import hashlib
 import os
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.configure import install_pskeys, STOCK_PSR
+from scripts.configure import configure, install_pskeys, STOCK_PSR
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -32,31 +31,34 @@ copy_stock_psr
                 subprocess.run(["sh", "-c", script], cwd=root, check=True)
                 self.assertEqual((root / "attempted").exists(), expected)
 
-    @patch.dict(os.environ, {"BLUETOOTH": "true"}, clear=True)
-    def test_private_embedding(self) -> None:
-        """Reject incomplete, altered or public inputs and copy only the verified pair."""
+    @patch.dict(os.environ, {"BLUETOOTH": "true", "GITHUB_ACTIONS": "true"}, clear=True)
+    def test_repository_pair(self) -> None:
+        """Embed exactly the verified pair in CI, excluding baseline and disabled builds."""
         with TemporaryDirectory() as temp:
             root = Path(temp)
+            target = root / "files/etc/bluetooth"
+            configure(root)
+            self.assertFalse(target.exists())
             service = root / "target/linux/qualcommax/ipq807x/base-files/etc/init.d/nbg7815-bluetooth"
             service.parent.mkdir(parents=True)
             service.touch()
-            target = root / "files/etc/bluetooth"
-            data = b"&1234 = 0000\n"
-            fixture = tuple((name, hashlib.sha256(data).hexdigest()) for name, _ in STOCK_PSR)
-            with patch("scripts.configure.STOCK_PSR", fixture):
-                (root / fixture[0][0]).write_bytes(data)
-                with self.assertRaisesRegex(ValueError, "regular file"):
-                    install_pskeys(root, root)
-                second = root / fixture[1][0]
-                second.write_bytes(b"bad")
-                with self.assertRaisesRegex(ValueError, "checksum"):
-                    install_pskeys(root, root)
-                second.write_bytes(data)
-                for key, value in (("GITHUB_ACTIONS", "true"), ("BLUETOOTH", "false")):
-                    with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
-                        install_pskeys(root, root)
-                self.assertFalse(target.exists())
+            with patch.dict(os.environ, {"BLUETOOTH": "false"}):
+                configure(root)
+            self.assertFalse(target.exists())
+            configure(root)
+            self.assertEqual(sorted(target.iterdir()), sorted(target / name for name, _ in STOCK_PSR))
+            for name, _ in STOCK_PSR:
+                self.assertEqual((target / name).read_bytes(), (Path("vendor/nbg7815") / name).read_bytes())
+
+    def test_incomplete_pair(self) -> None:
+        """Reject a missing or altered second file before installing the first."""
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            first, second = (name for name, _ in STOCK_PSR)
+            (root / first).write_bytes((Path("vendor/nbg7815") / first).read_bytes())
+            with self.assertRaisesRegex(ValueError, "regular file"):
                 install_pskeys(root, root)
-                self.assertEqual(sorted(target.iterdir()), sorted(target / name for name, _ in fixture))
-                with self.assertRaisesRegex(ValueError, "already exists"):
-                    install_pskeys(root, root)
+            (root / second).write_bytes(b"bad")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                install_pskeys(root, root)
+            self.assertFalse((root / "files").exists())

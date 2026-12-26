@@ -116,6 +116,11 @@ def verify(directory: Path, revision: str) -> None:
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies)
+        if "PSKEY policy: bundled with bluetooth" in report:
+            for name in ("csr8x11-a12-bt4.2-patch.psr", "csr8x11-coex.psr"):
+                path = "etc/bluetooth/" + name
+                if (path in paths) != ("bluetooth" in modules):
+                    raise ValueError(f"Unexpected Bluetooth payload configuration: {path}")
         print(f"{directory.name} OK | kernel {kernel.size} bytes | root {root.size} bytes | "
               f"remaining {(60 * MIB - root.size) / MIB:.2f} MiB in rootfs slot")
 

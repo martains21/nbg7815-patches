@@ -9,8 +9,7 @@ LED ?= true
 FAN ?= true
 THERMAL ?= true
 BLUETOOTH ?= true
-LOCAL_PSKEY ?= false
-export BLUETOOTH LOCAL_PSKEY
+export BLUETOOTH
 DIAGNOSTICS ?= true
 WIFI ?= 160
 LUCI_CONTROLS ?= true
