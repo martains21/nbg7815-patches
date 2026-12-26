@@ -28,7 +28,7 @@ boot() {
 		esac
 	done < /proc/mounts
 	[ "$root_ok" = 1 ] || return 1
-	case "$dev" in /dev/mmcblk0p10|/dev/mmcblk0p11) ;; *) return 1 ;; esac
+	[ "$dev" = /dev/mmcblk0p10 ] || return 1
 	uuid=$(blkid -p -s UUID -o value "$dev") || return 1
 	[ -n "$uuid" ] || return 1
 	for path in /overlay/.g5-owner "$old/ready"; do

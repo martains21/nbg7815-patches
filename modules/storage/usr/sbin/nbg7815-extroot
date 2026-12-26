@@ -31,8 +31,8 @@ detect_target() {
 	check_partition 9 299042 8192 0:WIFIFW_1
 	[ ! -e /sys/block/mmcblk0/mmcblk0p12 ] || fail "Unexpected extra partition"
 	if [ -d /sys/block/mmcblk0/mmcblk0p11 ]; then
-		check_partition 10 307234 1048576
-		check_partition 11 1355810 5767168
+		check_partition 10 307234 1048576 nbg
+		check_partition 11 1355810 5767168 appdata
 		dev=/dev/mmcblk0p11
 	else
 		# Legacy merged GPT uses sectors 307234 through 7405534 inclusive.
@@ -82,7 +82,6 @@ check_target() {
 	[ "$(cat /sys/block/mmcblk0/device/type)" = MMC ] || fail "Expected internal eMMC"
 	[ -b "$dev" ] || fail "Expected an eMMC partition"
 	[ "$(blkid -p -s TYPE -o value "$dev")" = ext4 ] || fail "Expected ext4"
-	[ "$mode" = auto ] || [ "$(blkid -p -s LABEL -o value "$dev")" = G5-OVERLAY ] || fail "Expected G5-OVERLAY label"
 	[ "$(blkid -p -s UUID -o value "$dev")" = "$uuid" ] || fail "UUID mismatch"
 	[ "$(blkid -t "UUID=$uuid" -o device)" = "$dev" ] || fail "UUID must identify only this partition"
 	read -r number < "/sys/class/block/${dev##*/}/dev"
@@ -115,31 +114,31 @@ check_empty() {
 # Preserve unrelated OEM files. Never adopt another installation's overlay.
 check_layout() {
 	local name
-	if [ "$mode" != auto ]; then check_empty; return; fi
 	for name in etc sysupgrade.tgz .g5-stage .g5-retired .g5-owner upper work; do
 		[ ! -L "$tmp/$name" ] || fail "Reserved symlink: $name"
 	done
-	if [ "$merged" = 1 ]; then
-		if [ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ]; then
-			[ ! -e /overlay/.g5-resize ] || fail "Incomplete factory migration"
-			check_empty
-			return
-		fi
-		[ -d "$tmp/upper" ] && [ -d "$tmp/work" ] || fail "Incomplete overlay"
-		for name in .extroot-default .extroot-uuid; do
-			[ ! -e "$tmp/etc/$name" ] && [ ! -L "$tmp/etc/$name" ] || fail "Existing extroot marker"
-		done
-	else
-		[ ! -e "$tmp/etc" ] || fail "Conflicting etc directory"
-	fi
 	for name in sysupgrade.tgz .g5-stage .g5-retired; do
 		[ ! -e "$tmp/$name" ] || fail "Conflicting file: $name"
 	done
+	if [ "$merged" = 0 ]; then
+		# A former p11 extroot must never enter the factory GPT rewrite.
+		for name in etc .g5-owner upper work; do
+			[ ! -e "$tmp/$name" ] || fail "Unexpected overlay on factory p11: $name"
+		done
+		return
+	fi
+	if [ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ]; then
+		[ ! -e /overlay/.g5-resize ] || fail "Incomplete factory migration"
+		check_empty
+		return
+	fi
+	[ -d "$tmp/upper" ] && [ -d "$tmp/work" ] || fail "Incomplete overlay"
+	for name in .extroot-default .extroot-uuid; do
+		[ ! -e "$tmp/etc/$name" ] && [ ! -L "$tmp/etc/$name" ] || fail "Existing extroot marker"
+	done
 	if [ -e "$tmp/.g5-owner" ]; then
-		[ -f "$tmp/.g5-owner" ] && [ "$(cat "$tmp/.g5-owner")" = "nbg7815-v1 $uuid" ] &&
-			[ -d "$tmp/upper" ] && [ -d "$tmp/work" ] || fail "Unknown or incomplete overlay"
-	elif [ "$merged" != 1 ]; then
-		[ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ] || fail "Unmanaged overlay"
+		[ -f "$tmp/.g5-owner" ] && [ "$(cat "$tmp/.g5-owner")" = "nbg7815-v1 $uuid" ] ||
+			fail "Unknown overlay owner"
 	fi
 }
 
@@ -164,7 +163,7 @@ prepare_overlay() {
 		mv "$tmp/upper" "$tmp/work" "$previous/"
 	fi
 	mv "$stage/upper" "$stage/work" "$tmp/"
-	if [ "$mode" = auto ] && [ ! -e "$tmp/.g5-owner" ]; then
+	if [ ! -e "$tmp/.g5-owner" ]; then
 		printf 'nbg7815-v1 %s\n' "$uuid" > "$tmp/.g5-owner"
 	fi
 	rmdir "$stage"
@@ -181,43 +180,29 @@ cleanup() {
 
 legacy=
 merged=0
-mode=${1:-}
-case "$mode" in
-	auto)
-		[ "$#" = 1 ] || fail "Unexpected arguments"
-		[ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || fail "First boot only"
-		loop=
-		while read -r source target filesystem options rest; do
-			[ "$target" = /overlay ] || continue
-			case "$source:$filesystem:$options" in
-				/dev/loop[0-9]*:ext4:rw,*|/dev/loop[0-9]*:f2fs:rw,*) loop=${source##*/} ;;
-			esac
-		done < /proc/mounts
-		[ -n "$loop" ] || fail "Expected standard writable OpenWrt loop overlay"
-		case "$(cat "/sys/block/$loop/loop/backing_file")" in
-			/dev/mmcblk0p4|/dev/mmcblk0p8|/dev/root) ;;
-			*) fail "Unexpected overlay backing device" ;;
-		esac
-		detect_target
-		if [ -f /overlay/.g5-resize ]; then
-			[ "$merged" = 1 ] && [ "$(cat /overlay/.g5-resize)" = "$uuid" ] ||
-				fail "Interrupted GPT migration. Check disk before retrying"
-		fi
-		;;
-	check|enable)
-		[ "$#" = 3 ] || fail "Expected check|enable DEVICE UUID"
-		dev=$2
-		uuid=$3
-		case "$dev" in /dev/mmcblk0p10|/dev/mmcblk0p11) ;; *) fail "Unsupported partition" ;; esac
-		;;
-	*) fail "Expected check or enable" ;;
+[ "$#" = 1 ] && [ "$1" = auto ] || fail "Expected auto"
+[ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || fail "First boot only"
+loop=
+while read -r source target filesystem options rest; do
+	[ "$target" = /overlay ] || continue
+	case "$source:$filesystem:$options" in
+		/dev/loop[0-9]*:ext4:rw,*|/dev/loop[0-9]*:f2fs:rw,*) loop=${source##*/} ;;
+	esac
+done < /proc/mounts
+[ -n "$loop" ] || fail "Expected standard writable OpenWrt loop overlay"
+case "$(cat "/sys/block/$loop/loop/backing_file")" in
+	/dev/mmcblk0p4|/dev/mmcblk0p8|/dev/root) ;;
+	*) fail "Unexpected overlay backing device" ;;
 esac
+detect_target
+if [ -f /overlay/.g5-resize ]; then
+	[ "$merged" = 1 ] && [ "$(cat /overlay/.g5-resize)" = "$uuid" ] ||
+		fail "Interrupted GPT migration. Check disk before retrying"
+fi
 case "$uuid" in ''|*[!0-9a-fA-F-]*) fail "Invalid UUID" ;; esac
 [ "${#uuid}" = 36 ] || fail "Expected a 36-character UUID"
 check_target
-if [ "$mode" = auto ]; then
-	e2fsck -fn "$dev" || fail "Filesystem check failed"
-fi
+e2fsck -fn "$dev" || fail "Filesystem check failed"
 tmp=$(mktemp -d)
 mounted=0
 trap cleanup EXIT
@@ -226,15 +211,14 @@ mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
 check_layout
 echo "Checked $dev ($uuid)"
-[ "$mode" != check ] || exit 0
-if [ "$mode" = auto ] && [ "$merged" = 0 ] && [ ! -e "$tmp/.g5-owner" ]; then
+if [ "$merged" = 0 ]; then
 	. /lib/nbg7815-merge.sh
 	g5_merge_factory
 	exit 0
 fi
 umount "$tmp"
 mounted=0
-if [ "$mode" = auto ] && [ -f /overlay/.g5-resize ]; then
+if [ -f /overlay/.g5-resize ]; then
 	# resize2fs needs a recorded full check, which e2fsck -n cannot provide.
 	e2fsck -fp "$dev" || [ "$?" = 1 ] || fail "Pre-resize check failed"
 	resize2fs "$dev"
@@ -254,7 +238,7 @@ uci set fstab.g5ext.target=/overlay
 uci set fstab.g5ext.fstype=ext4
 uci set fstab.g5ext.enabled=1
 uci commit fstab
-if [ "$mode" = auto ] && [ -f /overlay/.g5-resize ]; then
+if [ -f /overlay/.g5-resize ]; then
 	rm /overlay/.g5-resize
 fi
 echo "Prepared $dev. Verify the /overlay mount after reboot."

@@ -94,7 +94,6 @@ g5_merge_factory() {
 	mount -t ext4 -o ro,nodev,nosuid,noexec "$source" "$tmp"
 	mounted=1
 	check_layout
-	[ ! -e "$tmp/.g5-owner" ] || fail "Managed p11 after journal replay"
 	g5_save_factory "$plan/p10"
 	umount "$tmp"
 	mounted=0

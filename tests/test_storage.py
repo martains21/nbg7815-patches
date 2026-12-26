@@ -7,65 +7,6 @@ from tempfile import TemporaryDirectory
 import unittest
 
 
-class StorageTest(unittest.TestCase):
-    def test_migration(self) -> None:
-        """Only explicit enable on an empty, idle volume may commit fstab."""
-        source = Path("modules/storage/usr/sbin/nbg7815-extroot").read_text()
-        source = source.replace("[ -b ", "[ -f ").replace(". /lib/functions.sh", ". ./functions")
-        for prefix in ("tmp/sysinfo", "sys/", "proc/", "overlay/", "dev/mmc"):
-            source = source.replace("/" + prefix, "./" + prefix)
-        mock = """
-blkid() {
-    case "$3" in
-        TYPE) echo ext4 ;;
-        LABEL) echo G5-OVERLAY ;;
-        UUID) echo "$expected" ;;
-        *) echo "$dev" ;;
-    esac
-}
-uci() { echo "$*" >> commands; [ "$*" != "-q get fstab.g5ext" ]; }
-mount() {
-    echo "$*" >> mounts
-    if [ "$scenario" = occupied ]; then touch "$tmp/.data"; fi
-}
-umount() { :; }
-mktemp() { mkdir volume && echo volume; }
-rmdir() { :; }
-rsync() { mkdir "$4"; echo copied >> commands; }
-sync() { :; }
-expected=11111111-2222-3333-4444-555555555555
-scenario=$4
-set -- "$1" "$2" "$3"
-"""
-        for scenario in ("check", "mounted", "occupied", "wrong", "enable"):
-            with self.subTest(scenario=scenario), TemporaryDirectory() as temp:
-                root = Path(temp)
-                for name, value in (
-                    ("tmp/sysinfo/board_name", "zyxel,nbg7815"),
-                    ("functions", "config_load() { :; }; config_foreach() { :; }"),
-                    ("sys/block/mmcblk0/device/type", "MMC"),
-                    ("sys/class/block/mmcblk0p10/dev", "179:10"),
-                    ("dev/mmcblk0p10", ""), ("proc/mounts", "loop /overlay ext4 rw"),
-                    ("proc/self/mountinfo", "1 2 179:10 /" if scenario == "mounted" else ""),
-                ):
-                    file = root / name
-                    file.parent.mkdir(parents=True, exist_ok=True)
-                    file.write_text(value + "\n")
-                (root / "overlay/upper").mkdir(parents=True)
-                (root / "commands").touch()
-                uuid = "11111111-2222-3333-4444-555555555555"
-                action = "check" if scenario == "check" else "enable"
-                result = subprocess.run(["sh", "-c", mock + source, "test", action,
-                                         "./dev/mmcblk0p10", uuid[::-1] if scenario == "wrong" else uuid,
-                                         scenario], cwd=root, capture_output=True, text=True)
-                self.assertEqual(result.returncode == 0, scenario in ("check", "enable"), result.stderr)
-                commands = (root / "commands").read_text()
-                self.assertEqual("commit fstab" in commands, scenario == "enable")
-                self.assertEqual("copied" in commands, scenario == "enable")
-                if scenario == "check":
-                    self.assertIn("ro,noload", (root / "mounts").read_text())
-
-
 class AutomaticStorageTest(unittest.TestCase):
     def setUp(self) -> None:
         """Model a stock GPT and an OEM file on the existing ext4 filesystem."""
@@ -163,17 +104,54 @@ sync() { :; }
         return subprocess.run([*shell, "-c", mock + source, "test", scenario],
                               cwd=self.root, capture_output=True, text=True)
 
-    def managed_p11(self) -> None:
+    def test_refuse_intermediate_p11(self) -> None:
         """Simulate the previous auto-extroot layout, which must never be merged."""
         self.write("volume/.g5-owner", "nbg7815-v1 11111111-2222-3333-4444-555555555555")
         (self.volume / "upper").mkdir()
         (self.volume / "work").mkdir()
 
-    def finalize(self, scenario: str = "normal", partition: int = 11) -> int:
+        result = self.migrate()
+        self.assertIn("Unexpected overlay on factory p11", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("commit fstab", (self.root / "commands").read_text())
+        self.assertFalse((self.volume / ".g5-retired").exists())
+
+    def test_refuse_unrecognized_factory_partition(self) -> None:
+        """Geometry alone must not authorize rewriting an unknown layout."""
+        self.write("sys/block/mmcblk0/mmcblk0p11/uevent", "PARTNAME=other")
+        self.assertIn("Unexpected p11 name", self.migrate().stderr)
+
+    def test_refuse_mounted_target(self) -> None:
+        """An existing mount outside /overlay must also block writes to p10."""
+        self.merged_layout()
+        self.write("proc/self/mountinfo", "1 2 179:10 / /mnt/other rw")
+        result = self.migrate()
+        self.assertIn("Destination is mounted", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("commit fstab", (self.root / "commands").read_text())
+
+    def test_refuse_wrong_owner(self) -> None:
+        """Do not adopt a p10 prepared for a different filesystem."""
+        self.merged_layout()
+        self.write("volume/.g5-owner", "nbg7815-v1 wrong")
+        result = self.migrate()
+        self.assertIn("Unknown overlay owner", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((self.volume / "upper/old").is_file())
+
+    def test_refuse_arbitrary_target(self) -> None:
+        """The old manual entry point must not bypass partition checks."""
+        script = Path("modules/storage/usr/sbin/nbg7815-extroot").resolve()
+        result = subprocess.run(["sh", script, "enable", "invalid", "invalid"],
+                                cwd=self.root, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected auto", result.stderr)
+
+    def finalize(self, scenario: str = "normal") -> int:
         """Run the actual cleanup against the temporary volume only."""
         service = Path("modules/storage/etc/init.d/nbg7815-finalize").read_text()
         service = service.replace("/overlay", "./volume").replace("/proc/", "./proc/").replace("/tmp/", "./tmp/")
-        self.write("proc/mounts", f"/dev/mmcblk0p{partition} ./volume ext4 rw,noatime 0 0\n"
+        self.write("proc/mounts", "/dev/mmcblk0p10 ./volume ext4 rw,noatime 0 0\n"
                    "overlayfs / overlay rw,noatime,lowerdir=/,upperdir=./volume/upper,workdir=./volume/work 0 0")
         service += """
 board_name() { echo zyxel,nbg7815; }
@@ -187,12 +165,12 @@ boot
 
     def test_upgrade(self) -> None:
         """Keep OEM data and old files isolated while restoring the new system's settings."""
-        self.managed_p11()
+        self.merged_layout()
         result = self.migrate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("commit fstab", (self.root / "commands").read_text())
         self.write("volume/upper/old-package", "legacy")
-        self.write("proc/mounts", "/dev/mmcblk0p11 /overlay ext4 rw,noatime 0 0")
+        self.write("proc/mounts", "/dev/mmcblk0p10 /overlay ext4 rw,noatime 0 0")
         self.assertNotEqual(self.migrate().returncode, 0)
         self.assertTrue((self.volume / ".g5-retired/ready").is_file())
         self.assertEqual(self.finalize(), 0)
@@ -218,7 +196,7 @@ boot
 
     def test_refusals(self) -> None:
         """Reject conflicts and incomplete copies before changing any boot setting."""
-        self.managed_p11()
+        self.merged_layout()
         for case in ("enabled", "dirty", "full"):
             with self.subTest(case=case):
                 self.assertNotEqual(self.migrate(case).returncode, 0)
@@ -342,7 +320,7 @@ boot
             result = self.migrate()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((self.volume / ".g5-retired/ready").is_file())
-            self.assertEqual(self.finalize(partition=10), 0)
+            self.assertEqual(self.finalize(), 0)
             self.assertFalse((self.volume / ".g5-retired").exists())
             self.assertEqual((self.volume / "upper/settings").read_text().strip(), version)
             self.assertEqual((self.volume / "g5-data/file").read_text().strip(), "keep")
@@ -395,7 +373,7 @@ boot
 
     def test_cleanup_guards(self) -> None:
         """Refuse nested mounts, a mismatched UUID, failsafe and a pending migration."""
-        self.managed_p11()
+        self.merged_layout()
         self.assertEqual(self.migrate().returncode, 0)
         self.assertNotEqual(self.migrate().returncode, 0)
         self.write("proc/self/mountinfo", "7 1 8:0 / ./volume/.g5-retired/upper/data rw")
