@@ -18,6 +18,15 @@ class ImageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_size(kernel, root)
 
+    def test_manual_bluetooth(self) -> None:
+        """Keep the service available without launching it during boot."""
+        paths = {"etc/init.d/nbg7815-bluetooth"}
+        check_files(paths, {"bluetooth"}, False)
+        paths.add("etc/rc.d/S96nbg7815-bluetooth")
+        with self.assertRaisesRegex(ValueError, "Bluetooth autostart"):
+            check_files(paths, {"bluetooth"}, False)
+        check_files(paths, {"bluetooth"}, False, manual_bt=False)
+
     def test_variant(self) -> None:
         """Missing startup links and unexpected privileged hooks must fail."""
         for paths, modules in (({"lib/nbg7815-merge.sh"}, set()),

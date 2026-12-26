@@ -32,6 +32,7 @@ def collect(target: Path, output: Path) -> None:
 if __name__ == "__main__":
     with Path("dist/modules.txt").open("a") as report:
         print("PSKEY policy: bundled with bluetooth", file=report)
+        print("Bluetooth startup: manual", file=report)
         for name in ("VERSION", "EXTRA_PACKAGES"):
             print(f"{name}={os.getenv(name, '')}", file=report)
         for directory in (".", "openwrt"):

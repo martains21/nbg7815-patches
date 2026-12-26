@@ -4,6 +4,12 @@
 USE_PROCD=1
 START=96
 
+# OpenWrt enables init scripts while assembling the image. Keep the standard
+# rc.common enable command on the router for LuCI and manual opt-in.
+if [ -n "${IPKG_INSTROOT:-}" ]; then
+	enable() { disable; }
+fi
+
 EXTRA_COMMANDS="attach"
 
 BLE_SERIAL=/dev/ttyMSM1
@@ -96,9 +102,7 @@ attach() {
 	# would block in procd_lock while the attach is up.
 	exec 1000>&-
 
-	# Powering the controller on is left to the bluetooth stack; bluetoothd
-	# enables what it finds. -n keeps hciattach in the foreground so that
-	# procd supervises it.
+	# Keep hciattach in the foreground for procd. HCI power is managed separately.
 	exec /usr/bin/hciattach -n -s 115200 $BLE_SERIAL bcsp 115200
 }
 

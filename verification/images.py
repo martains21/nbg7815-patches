@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import re
 from pathlib import Path
 import subprocess
 import tarfile
@@ -39,7 +40,8 @@ def check_size(kernel: int, root: int) -> None:
         raise ValueError(f"Invalid root size {root} for the 60 MiB slot and 64 KiB alignment")
 
 
-def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bool = False) -> None:
+def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bool = False,
+                manual_bt: bool = True) -> None:
     """Match the selected modules and startup links to the actual SquashFS listing."""
     def expect(path: str, enabled: bool) -> None:
         """Reject missing features and unexpected opt-in features."""
@@ -61,7 +63,11 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     service("nbg7815", "98", controls)
     service("nbg7815-storage", "12", storage)
     service("nbg7815-wifi", "09", "wifi160" in modules)
-    service("nbg7815-bluetooth", "96", "bluetooth" in modules)
+    expect("etc/init.d/nbg7815-bluetooth", "bluetooth" in modules)
+    if not manual_bt:
+        expect("etc/rc.d/S96nbg7815-bluetooth", "bluetooth" in modules)
+    if manual_bt and any(re.fullmatch(r"etc/rc.d/S[0-9]+nbg7815-bluetooth", path) for path in paths):
+        raise ValueError("Unexpected Bluetooth autostart")
     expect("etc/config/nbg7815", controls)
     expect("usr/libexec/nbg7815-panel", "led" in modules)
     expect("usr/bin/nbg7815-diag", "diagnostics" in modules)
@@ -129,7 +135,8 @@ def verify(directory: Path, revision: str) -> None:
         squashfs.write_bytes(archive.extractfile(root).read())
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
-        check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies)
+        check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
+                    manual_bt="Bluetooth startup: manual" in report)
         if ("usr/share/luci/menu.d/nbg7815.json" in paths and
                 "usr/lib/lua/luci/i18n/nbg7815.ru.lmo" not in paths):
             raise ValueError("Missing Armor G5 Russian translation")

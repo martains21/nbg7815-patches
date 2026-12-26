@@ -137,7 +137,7 @@ Sources by André Valentin and Semih Baskan in ddimension/openwrt
 [radio layout](https://github.com/ddimension/openwrt/commit/b75b50b),
 [BCSP loader](https://github.com/ddimension/openwrt/commit/1513f99),
 [stock PSKEY extraction](https://github.com/ddimension/openwrt/commit/ed2428c).
-Full builds with Bluetooth enabled include the [vendor PSR pair](vendor/nbg7815/) after SHA-256 validation. No OEM slot is required. The project GPL declaration does not cover these files. Separate redistribution permission has not been confirmed.
+Full builds with Bluetooth enabled include the [vendor PSR pair](vendor/nbg7815/) after SHA-256 validation. No OEM slot is required. Start nbg7815-bluetooth manually under System → Startup in LuCI. Autostart is disabled on clean installs. Use `hciconfig -a` to check the adapter state. The project GPL declaration does not cover these files. Separate redistribution permission has not been confirmed.
 
 ## Read-only diagnostics
 

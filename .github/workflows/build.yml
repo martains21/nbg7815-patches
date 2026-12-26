@@ -34,7 +34,7 @@ on:
         type: boolean
         default: true
       bluetooth:
-        description: CSR8811 Bluetooth support (powered off)
+        description: CSR8811 Bluetooth support (factory PSKEY, manual start)
         type: boolean
         default: true
       cpufreq:
