@@ -1,0 +1,19 @@
+# Test fixture only. Never run on a physical board.
+native_probe() {
+	[ "$(cat /sys/block/vda/serial)" = g5-native ] ||
+		[ "$(cat /sys/block/vdb/serial 2>/dev/null)" = g5-native ] || return 1
+	{
+		grep ' /overlay ' /proc/mounts
+		if [ -f /etc/native-marker ]; then
+			echo "NATIVE restart"
+		else
+			echo "NATIVE first"
+			touch /etc/native-marker
+		fi
+		[ "$(cat /etc/native-saved 2>/dev/null)" = restored ] && echo "NATIVE restored"
+		mount_root done && echo "NATIVE done"
+		sync
+	} >/dev/console 2>&1
+	poweroff -f
+}
+boot_hook_add preinit_main native_probe
