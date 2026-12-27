@@ -44,23 +44,6 @@ g5_check_idle() {
 	done < /proc/swaps
 }
 
-# Copy all p11 files before removing the partition. Keep both partition dumps.
-g5_save_factory() (
-	local dest="$1" saved="$1/.g5-factory"
-	mount -t ext4 -o nodev,nosuid,noexec "$dev" "$dest"
-	trap 'umount "$dest"' EXIT
-	mkdir -m 700 "$saved"
-	cp "$plan/before" "$plan/after" "$saved/"
-	rsync -aHAX --numeric-ids "$tmp/" "$saved/p11/"
-	sync
-	rsync -aHAXnci --numeric-ids --delete "$tmp/" "$saved/p11/" > "$plan/differences"
-	[ ! -s "$plan/differences" ] || fail "p11 verification failed"
-	mkdir "$dest/upper" "$dest/work"
-	sync
-	umount "$dest"
-	trap - EXIT
-)
-
 g5_merge_factory() {
 	local disk=/dev/mmcblk0 plan old_uuid="$uuid" source="$dev" path
 	[ "$(cat /sys/block/mmcblk0/size)" = 7405568 ] || fail "Unexpected eMMC size"
@@ -71,10 +54,10 @@ g5_merge_factory() {
 	check_target
 	g5_check_idle
 	e2fsck -fn "$dev" || fail "Invalid p10 filesystem"
-	plan=$(mktemp -d)
+	plan=$(mktemp -d /tmp/g5-gpt.XXXXXX)
 	mkdir "$plan/p10"
 	mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$plan/p10"
-	for path in upper work etc .g5-retired .g5-owner .g5-factory .g5-stage sysupgrade.tgz; do
+	for path in upper work etc .g5-pending .g5-retired .g5-owner .g5-factory .g5-stage sysupgrade.tgz; do
 		if [ -e "$plan/p10/$path" ] || [ -L "$plan/p10/$path" ]; then
 			umount "$plan/p10"
 			fail "Reserved path on p10: $path"
@@ -88,15 +71,22 @@ g5_merge_factory() {
 	g5_plan_gpt "$disk" < "$plan/before" > "$plan/after"
 	g5_write_gpt --no-act "$disk" < "$plan/after"
 	# The initial noload probe can hide committed journal entries. Replay only
-	# after confirming the factory pair, then recheck the view we will copy.
+	# after confirming the factory pair, then recheck for an existing overlay before deleting p11.
 	umount "$tmp"
 	mounted=0
 	mount -t ext4 -o ro,nodev,nosuid,noexec "$source" "$tmp"
 	mounted=1
 	check_layout
-	g5_save_factory "$plan/p10"
 	umount "$tmp"
 	mounted=0
+	echo "WARNING: deleting factory p11 and all its data without a backup" >&2
+	# The resize stage expects a complete pair on the verified factory p10.
+	mount -t ext4 -o nodev,nosuid,noexec "$dev" "$plan/p10"
+	mkdir "$plan/p10/upper" "$plan/p10/work" || {
+		umount "$plan/p10"
+		fail "Cannot prepare factory p10"
+	}
+	umount "$plan/p10"
 	tune2fs -L overlay "$dev"
 	sync
 	sfdisk --dump "$disk" > "$plan/current"
@@ -107,4 +97,5 @@ g5_merge_factory() {
 	g5_write_gpt "$disk" < "$plan/after"
 	sync
 	sfdisk --verify "$disk"
+	rm -f "$plan/before" "$plan/after" "$plan/current"
 }

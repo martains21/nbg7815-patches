@@ -65,7 +65,7 @@ class PartitionTest(unittest.TestCase):
         before["partitions"][-1]["size"] = 7098301
         self.assertEqual(before, after)
 
-    @unittest.skipUnless(shutil.which("sfdisk") and shutil.which("rsync"), "Linux tools required")
+    @unittest.skipUnless(shutil.which("sfdisk"), "Linux tools required")
     def test_factory(self) -> None:
         """Run the entire first stage with file-backed GPT and simulated mount points."""
         with self.disk.open("wb") as file:
@@ -97,7 +97,9 @@ g5_merge_factory
 """
         result = subprocess.run(["sh", "-eu", "-c", script], cwd=self.root, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "plan/p10/.g5-factory/p11/oem").read_text(), "factory")
+        self.assertEqual({p.name for p in (self.root / "plan/p10").iterdir()}, {"upper", "work"})
+        self.assertEqual(list((self.root / "plan").iterdir()), [self.root / "plan/p10"])
+        self.assertIn("without a backup", result.stderr)
         self.assertEqual((self.root / "overlay/.g5-resize").read_text(), "p10-id\n")
         table = json.loads(subprocess.check_output(["sfdisk", "--json", self.disk]))["partitiontable"]
         self.assertEqual(len(table["partitions"]), 10)
