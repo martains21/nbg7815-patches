@@ -10,8 +10,8 @@ PATCHES = Path(__file__).resolve().parents[1] / "patches"
 MODULES = PATCHES.parent / "modules"
 BASE_FILES = Path("target/linux/qualcommax/ipq807x/base-files")
 SWITCHES = ("led", "fan", "thermal", "bluetooth", "diagnostics", "luci")
-OPT_IN = ("open_wifi", "extended_storage", "pwm", "softflow", "ath212")
-DEFAULT_ON = ("cpufreq", "ethernet_diag", "idle800")
+OPT_IN = ("open_wifi", "extended_storage", "pwm", "softflow")
+DEFAULT_ON = ("cpufreq", "ethernet_diag", "idle800", "ath212")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
 

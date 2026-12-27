@@ -59,9 +59,9 @@ on:
         type: boolean
         default: false
       ath212:
-        description: Experimental ath11k 2.12-01460 for IPQ8074
+        description: Use ath11k 2.12-01460 (uncheck for stock OpenWrt firmware)
         type: boolean
-        default: false
+        default: true
       idle800:
         description: Allow 800 MHz CPU idle frequency
         type: boolean
@@ -164,7 +164,7 @@ jobs:
           STEERING: ${{ inputs.steering || 'auto' }}
           ADAPTIVE: ${{ github.event_name != 'workflow_dispatch' || inputs.adaptive }}
           SOFTFLOW: ${{ github.event_name == 'workflow_dispatch' && inputs.softflow }}
-          ATH212: ${{ github.event_name == 'workflow_dispatch' && inputs.ath212 }}
+          ATH212: ${{ github.event_name != 'workflow_dispatch' || inputs.ath212 }}
           IDLE800: ${{ github.event_name != 'workflow_dispatch' || inputs.idle800 }}
           DIAGNOSTICS: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostics }}
           COUNTRY: ${{ inputs.country || 'PA' }}

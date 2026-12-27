@@ -3,8 +3,10 @@
 from itertools import combinations
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -25,6 +27,32 @@ class ModulesTest(unittest.TestCase):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(Path("openwrt") / name, dest)
+
+    def test_wifi_firmware_default_and_opt_out(self) -> None:
+        """Check both build defaults and the stock recipe after an explicit opt-out."""
+        build = Path(".github/workflows/build.yml").read_text()
+        option = build.split("      ath212:", 1)[1].split("      idle800:", 1)[0]
+        self.assertIn("default: true", option)
+        self.assertIn("github.event_name != 'workflow_dispatch' || inputs.ath212", build)
+        recipe = Path("package/firmware/ath11k-firmware/Makefile")
+        upstream = (Path("openwrt") / recipe).read_bytes()
+        for mode in ("default", "stock"):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                root = Path(tmp) / "openwrt"
+                shutil.copytree(self.root, root)
+                (root / recipe).parent.mkdir(parents=True)
+                (root / recipe).write_bytes(upstream)
+                env = dict(os.environ, G5_REPORT=str(root / "report"))
+                env.pop("ATH212", None)
+                if mode == "stock":
+                    env["ATH212"] = "false"
+                subprocess.run([sys.executable, "scripts/modules.py", "apply", root], env=env, check=True)
+                selected = (root / "report").read_text().splitlines()[0].split()
+                self.assertEqual("ath212" in selected, mode == "default")
+                if mode == "stock":
+                    self.assertEqual((root / recipe).read_bytes(), upstream)
+                else:
+                    self.assertIn("WLAN.HK.2.12-01460-", (root / recipe).read_text())
 
     def test_combinations(self) -> None:
         """Every selection must work without changing unrelated devices."""
