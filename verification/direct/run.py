@@ -35,6 +35,9 @@ def unpack_rom(inputs: Path, work: Path) -> Path:
     archive = checked(inputs / (PREFIX + "targz-rootfs.tar.gz"),
                       "a9214c87714e1f7ba3aee316b4bf3d6a04ceb11cb3af27f88d2497cad12b26be")
     subprocess.run(["tar", "-xzf", archive, "-C", root], check=True)
+    if (inputs / "built").is_dir():
+        shutil.copytree(inputs / "built", root, dirs_exist_ok=True)
+        return root
     package = checked(inputs / "block-mount-2026.05.23~16718b6e-r1.apk",
                       "f553777e88ff67b2b13031f21ee2488ed21efe0f2391c86e03adec33282411b6")
     # These are ADB data records within this exact hash-checked package.
@@ -50,15 +53,18 @@ def unpack_rom(inputs: Path, work: Path) -> Path:
     subprocess.run(["patch", "-p4", "-i", repo / "patches/storage-restore.patch"], cwd=root, check=True)
     storage = repo / "modules/storage"
     shutil.copytree(storage / "lib", root / "lib", dirs_exist_ok=True)
+    for name in ("usr/sbin/nbg7815-extroot", "etc/init.d/nbg7815-finalize"):
+        shutil.copyfile(storage / name, root / name)
+        (root / name).chmod(0o755)
+    shutil.copyfile(repo / "openwrt/package/base-files/files/lib/upgrade/emmc.sh", root / "lib/upgrade/emmc.sh")
     return root
 
 
 def build_rom(inputs: Path, work: Path) -> int:
     """Prepare the failure-injection lab on two independent disks."""
     root = unpack_rom(inputs, work)
-    storage = HERE.parents[1] / "modules/storage"
     helper = Path("usr/sbin/nbg7815-extroot")
-    source = (storage / helper).read_text()
+    source = (root / helper).read_text()
     start = source.index("detect_target()")
     end = source.index("check_target()")
     source = source[:start] + """detect_target() {

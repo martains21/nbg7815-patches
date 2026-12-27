@@ -33,10 +33,9 @@ def prepare(inputs: Path, work: Path) -> int:
         (root / target).chmod(0o755)
     # ARM SystemReady moves config from its EFI partition. IPQ807x has no such hook.
     (root / "lib/preinit/79_move_config").unlink()
-    storage = run.HERE.parents[1] / "modules/storage"
     for name in ("usr/sbin/nbg7815-extroot", "lib/nbg7815-merge.sh", "lib/preinit/79_nbg7815_guard",
                  "etc/init.d/nbg7815-finalize"):
-        source = (storage / name).read_text().replace("mmcblk0p", "vda").replace("mmcblk0", "vda")
+        source = (root / name).read_text().replace("mmcblk0p", "vda").replace("mmcblk0", "vda")
         source = source.replace('${disk}p', '${disk}').replace('cat /sys/block/vda/device/type', 'echo MMC')
         source = source.replace('"$disk"p*', '"$disk"[0-9]*')
         (root / name).write_text(source)
@@ -51,8 +50,6 @@ boot_hook_add preinit_main lab_board
     guard = root / "lib/preinit/79_nbg7815_guard"
     guard.write_text(guard.read_text().replace("while :; do sleep 60; done", "poweroff -f"))
     probe = root / "etc/rc.d/S99zzlab"
-    emmc = run.HERE.parents[1] / "openwrt/package/base-files/files/lib/upgrade/emmc.sh"
-    shutil.copyfile(emmc, root / "lib/upgrade/emmc.sh")
     probe.write_text((run.HERE / "S99zzlab").read_text())
     probe.chmod(0o755)
     return run.pack_rom(root, work)
