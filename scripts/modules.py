@@ -124,6 +124,7 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
             else:
                 parts.append(module_files("fanctld"))
         if name == "extended_storage":
+            parts.append((PATCHES / "storage-rootdisk.patch").read_text())
             parts.append(module_files("storage-fstools"))
             parts.append((PATCHES / "storage-restore.patch").read_text())
             name = "storage"

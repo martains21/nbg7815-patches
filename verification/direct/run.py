@@ -28,7 +28,7 @@ def checked(path: Path, digest: str) -> Path:
     return path
 
 
-def build_rom(inputs: Path, work: Path) -> int:
+def unpack_rom(inputs: Path, work: Path) -> Path:
     """Package the two pinned block-mount ELF files and lab probes into SquashFS."""
     root = work / "root"
     root.mkdir()
@@ -50,6 +50,13 @@ def build_rom(inputs: Path, work: Path) -> int:
     subprocess.run(["patch", "-p4", "-i", repo / "patches/storage-restore.patch"], cwd=root, check=True)
     storage = repo / "modules/storage"
     shutil.copytree(storage / "lib", root / "lib", dirs_exist_ok=True)
+    return root
+
+
+def build_rom(inputs: Path, work: Path) -> int:
+    """Prepare the failure-injection lab on two independent disks."""
+    root = unpack_rom(inputs, work)
+    storage = HERE.parents[1] / "modules/storage"
     helper = Path("usr/sbin/nbg7815-extroot")
     source = (storage / helper).read_text()
     start = source.index("detect_target()")
@@ -93,6 +100,11 @@ mode=${1:-}""")
 boot_hook_add preinit_main lab_board
 """)
     shutil.copyfile(HERE / "81_lab", hooks / "81_zlab")
+    return pack_rom(root, work)
+
+
+def pack_rom(root: Path, work: Path) -> int:
+    """Return the aligned byte offset behind the SquashFS."""
     rom = work / "rom"
     subprocess.run(["mksquashfs", root, rom, "-all-root", "-no-xattrs", "-noappend",
                     "-comp", "xz", "-b", "256K", "-quiet", "-no-progress"], check=True)

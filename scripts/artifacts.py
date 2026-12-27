@@ -5,8 +5,26 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
+import tempfile
 
 TARGET = Path("openwrt/bin/targets/qualcommax/ipq807x")
+
+
+def check_storage_dtb(image: Path) -> None:
+    """Check the selected FIT configuration before publishing a storage build."""
+    with tarfile.open(image, "r:") as archive, tempfile.TemporaryDirectory() as work:
+        kernel, = [item for item in archive if item.name.endswith("/kernel") and item.isfile()]
+        fit = Path(work) / "kernel.itb"
+        fit.write_bytes(archive.extractfile(kernel).read())
+        node = subprocess.check_output(["fdtget", fit, "/configurations/config@nbg7815", "fdt"],
+                                       text=True).strip()
+        data = subprocess.check_output(["fdtget", "-t", "bx", fit, "/images/" + node, "data"])
+        dtb = Path(work) / "nbg7815.dtb"
+        dtb.write_bytes(bytes(int(value, 16) for value in data.split()))
+        args = subprocess.check_output(["fdtget", dtb, "/chosen", "bootargs-append"], text=True)
+        if "fstools_ignore_partname=1" not in args.split():
+            raise ValueError("Missing NBG7815 rootdisk option in the sysupgrade device tree")
 
 
 def collect(target: Path, output: Path) -> None:
@@ -15,6 +33,8 @@ def collect(target: Path, output: Path) -> None:
         images = list(target.glob("*zyxel_nbg7815-" + suffix))
         if len(images) != 1 or not images[0].stat().st_size:
             raise ValueError(f"Expected one nonempty NBG7815 {suffix}")
+        if suffix == "squashfs-sysupgrade.bin" and os.getenv("EXTENDED_STORAGE") == "true":
+            check_storage_dtb(images[0])
         shutil.copy(images[0], output)
     for pattern in ("*.buildinfo", "*nbg7815*.manifest"):
         for source in target.glob(pattern):

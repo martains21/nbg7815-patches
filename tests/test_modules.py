@@ -118,5 +118,6 @@ class ModulesTest(unittest.TestCase):
         self.assertTrue((self.root / BASE_FILES / "usr/sbin/nbg7815-extroot").is_file())
         self.assertFalse((self.root / BASE_FILES / "sbin/fanctld").exists())
         self.assertIn("cluster_full", (self.root / DTS).read_text())
+        self.assertEqual((self.root / DTS).read_text().count('bootargs-append = " fstools_ignore_partname=1";'), 1)
         with self.assertRaises(ValueError):
             apply_modules(self.root, ["pwm"], True)

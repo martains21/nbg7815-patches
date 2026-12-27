@@ -1,0 +1,10 @@
+--- a/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
++++ b/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
+@@ -26,5 +26,7 @@
+ 	};
+ 
+ 	chosen {
++		/* Factory p1 is named rootfs_data but contains the OEM backup. */
++		bootargs-append = " fstools_ignore_partname=1";
+ 		stdout-path = "serial0:115200n8";
+ 	};
