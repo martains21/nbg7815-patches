@@ -1,0 +1,23 @@
+# QEMU only. Record the result before services start.
+report_lab() {
+	{
+		grep ' /overlay ' /proc/mounts
+		echo "LAB root=$(cat /etc/g5-check 2>/dev/null) upper=$(cat /overlay/upper/etc/g5-check 2>/dev/null) data=$(cat /overlay/g5-data/check 2>/dev/null)"
+		if grep -qw upgrade /proc/cmdline; then
+			echo old >/etc/g5-old
+		fi
+		if grep -qw rotate /proc/cmdline; then
+			[ "$(cat /overlay/retired/upper/etc/g5-old)" = old ] || echo "LAB missing retired file"
+			mv /overlay/retired /overlay/previous-test
+		fi
+		if grep -qw reset /proc/cmdline; then
+			[ "$(cat /overlay/retired/upper/etc/g5-check)" = restored ] || echo "LAB missing retired file"
+		fi
+		[ ! -e /etc/g5-old ] || echo "LAB old upper visible"
+		mount_root done
+		sync
+		echo "LAB done"
+	} >/dev/console 2>&1
+	poweroff -f
+}
+boot_hook_add preinit_main report_lab
