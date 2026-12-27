@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 PREFIX = "openwrt-25.12.7-armsr-armv8-generic-"
 
 
-BLOCKED = {"lost": "Missing lab disk", "fallback": "Missing lab disk",
+BLOCKED = {"stale": "Already attempted", "lost": "Missing lab disk", "fallback": "Missing lab disk",
            "interrupted": "Incomplete installation", "badarchive": "Invalid archive",
            "extractfail": "Archive extraction failed", "missing": "Missing selector"}
 
@@ -53,26 +53,35 @@ def build_rom(inputs: Path, work: Path) -> int:
     helper = Path("usr/sbin/nbg7815-extroot")
     source = (storage / helper).read_text()
     start = source.index("detect_target()")
-    end = source.index("check_mount()")
+    end = source.index("check_target()")
     source = source[:start] + """detect_target() {
     [ "$(cat /sys/block/vdb/serial)" = g5-lab-data ] || fail "Missing lab disk"
     dev=/dev/vdb
     merged=1
-    if grep -qw factory /proc/cmdline; then merged=0; fi
+    if grep -Eqw "factory|stale|freshfactory" /proc/cmdline; then merged=0; fi
     uuid=$(blkid -p -s UUID -o value "$dev")
 }
 """ + source[end:]
     source = source.replace("/dev/root)", "/dev/root|/dev/vda)")
     source = source.replace("cat /sys/block/mmcblk0/device/type", "echo MMC")
-    source = source.replace("mode=${1:-}", """# The lab disk is already full size. Linux tests exercise rsync separately.
+    source = source.replace("mode=${1:-}", """# The lab disk has the final size. Linux tests exercise GPT separately.
+sfdisk() { [ "$1" = --verify ]; }
 resize2fs() { echo "LAB resize" >/dev/console; }
-rsync() { cp -a "$3" "$4"; }
 if grep -qw missing /proc/cmdline; then
     rm /tmp/overlay/etc/config/fstab
 fi
 mode=${1:-}""")
     (root / helper).write_text(source)
     (root / helper).chmod(0o755)
+    # Use the firmware's persistent guard and reboot. The lab has no GPT.
+    merge = root / "lib/nbg7815-merge.sh"
+    library = merge.read_text()
+    merge.write_text(library[:library.index("g5_merge_factory()")] + """g5_merge_factory() {
+    umount "$tmp"
+    mounted=0
+    g5_arm_resize "$tmp"
+    echo "LAB reboot" >/dev/console
+""" + library[library.index("	reboot -f"):])
     hooks = root / "lib/preinit"
     guard = hooks / "79_nbg7815_guard"
     guard.write_text(guard.read_text().replace("/dev/mmcblk0p10", "/dev/vdb").replace(
@@ -96,7 +105,7 @@ def flash(work: Path, offset: int, case: str) -> None:
     with (work / "slot.img").open("wb") as disk:
         disk.write((work / "rom").read_bytes())
         disk.seek(offset)
-        if case not in ("clean", "reset"):
+        if case not in ("clean", "reset", "freshfactory"):
             buf = io.BytesIO()
             with tarfile.open(fileobj=buf, mode="w") as archive:
                 item = tarfile.TarInfo("etc/passwd/child" if case == "extractfail" else "etc/g5-check")
@@ -117,6 +126,12 @@ def boot(kernel: Path, work: Path, case: str) -> str:
                      "-device", f"virtio-blk-pci,drive={disk},serial=g5-lab-{disk}"])
     log = subprocess.run(args, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          timeout=90, check=True).stdout.decode(errors="replace")
+    if case in ("factory", "freshfactory"):
+        if log.count("LAB reboot") != 1 or "- config restore -" in log or "LAB done" in log:
+            raise RuntimeError(log[-1800:])
+        return log
+    if "LAB reboot" in log:
+        raise RuntimeError(f"{case}: repeated reboot")
     if case in BLOCKED:
         if ("LAB blocked" in log and BLOCKED[case] in log and "LAB done" not in log and
                 log.count("- config restore -") == int(case == "extractfail")):
@@ -132,22 +147,30 @@ def run(inputs: Path, work: Path) -> None:
     kernel = checked(inputs / (PREFIX + "kernel.bin"),
                      "10380bc7e628ab16c5a946894b42739d8ed00eebdb41b963776e14e689ece711")
     offset = build_rom(inputs, work)
-    for case in ("factory", "resume", "steady", "upgrade", "restart", "lost", "rotate", "reset", "clean", "interrupted",
+    for case in ("factory", "stale", "resume", "steady", "freshfactory", "freshresume", "upgrade", "restart", "lost", "rotate", "reset", "clean", "interrupted",
                  "missing", "fallback", "badarchive", "extractfail"):
-        if case not in ("resume", "steady", "restart", "lost", "interrupted", "missing"):
+        if case not in ("stale", "resume", "steady", "freshresume", "restart", "lost", "interrupted", "missing"):
             flash(work, offset, case)
-        if case not in ("resume", "steady", "restart", "lost", "rotate", "reset", "interrupted", "missing"):
+        if case not in ("stale", "resume", "steady", "freshresume", "restart", "lost", "rotate", "reset", "interrupted", "missing"):
             shutil.copyfile(inputs / "disks/empty.img", work / "data.img")
+        if case in ("factory", "freshfactory", "stale"):
+            slot = work / "slot.img"
+            before = hashlib.sha256(slot.read_bytes()).digest()
+            boot(kernel, work, case)
+            if before != hashlib.sha256(slot.read_bytes()).digest():
+                raise RuntimeError(f"{case}: slot changed before mount")
+            print(case, "blocked" if case == "stale" else "one reboot", "slot preserved", flush=True)
+            continue
         log = boot(kernel, work, case)
         if case in BLOCKED:
             print(case, "blocked", flush=True)
             continue
-        source = "/dev/loop0" if case == "factory" else "/dev/vdb"
-        value = "" if case in ("clean", "reset") else "restored"
-        expected = f"LAB root={value} upper={value} data=" + ("" if case == "factory" else "data-kept")
+        source = "/dev/vdb"
+        value = "" if case in ("clean", "reset", "freshresume") else "restored"
+        expected = f"LAB root={value} upper={value} data=data-kept"
         if (f"{source} /overlay ext4 rw" not in log or expected not in log or
-                log.count("- config restore -") != int(case in ("factory", "upgrade", "rotate")) or
-                log.count("LAB resize") != int(case == "resume") or
+                log.count("- config restore -") != int(case in ("resume", "upgrade", "rotate")) or
+                log.count("LAB resize") != int(case in ("resume", "freshresume")) or
                 ("LAB old upper visible" in log) != (case in ("upgrade", "restart"))):
             raise RuntimeError(f"{case}: unexpected boot result\n{log[-1800:]}")
         print(case, source, expected, flush=True)

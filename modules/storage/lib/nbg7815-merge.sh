@@ -44,6 +44,26 @@ g5_check_idle() {
 	done < /proc/swaps
 }
 
+# sfdisk normalizes whitespace when writing the table.
+g5_verify_written() {
+	local expected actual
+	expected=$(tr -d ' ' < "$1")
+	actual=$(tr -d ' ' < "$2")
+	[ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "GPT readback mismatch"
+}
+
+g5_arm_resize() {
+	# Persist the one-shot guard before GPT. A stale p11 must never trigger another reboot.
+	mount -t ext4 -o nodev,nosuid,noexec "$dev" "$1"
+	if [ -e "$1/.g5-resize" ] || [ -L "$1/.g5-resize" ]; then
+		umount "$1"
+		fail "Already attempted factory merge"
+	fi
+	( set -C; printf '%s\n' "$uuid" > "$1/.g5-resize" )
+	sync
+	umount "$1"
+}
+
 g5_merge_factory() {
 	local disk=/dev/mmcblk0 plan old_uuid="$uuid" source="$dev" path
 	[ "$(cat /sys/block/mmcblk0/size)" = 7405568 ] || fail "Unexpected eMMC size"
@@ -57,7 +77,7 @@ g5_merge_factory() {
 	plan=$(mktemp -d /tmp/g5-gpt.XXXXXX)
 	mkdir "$plan/p10"
 	mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$plan/p10"
-	for path in upper work etc .g5-pending .g5-retired .g5-owner .g5-factory .g5-stage sysupgrade.tgz; do
+	for path in upper work etc .g5-resize .g5-pending .g5-retired .g5-owner .g5-factory .g5-stage sysupgrade.tgz; do
 		if [ -e "$plan/p10/$path" ] || [ -L "$plan/p10/$path" ]; then
 			umount "$plan/p10"
 			fail "Reserved path on p10: $path"
@@ -80,22 +100,18 @@ g5_merge_factory() {
 	umount "$tmp"
 	mounted=0
 	echo "WARNING: deleting factory p11 and all its data without a backup" >&2
-	# The resize stage expects a complete pair on the verified factory p10.
-	mount -t ext4 -o nodev,nosuid,noexec "$dev" "$plan/p10"
-	mkdir "$plan/p10/upper" "$plan/p10/work" || {
-		umount "$plan/p10"
-		fail "Cannot prepare factory p10"
-	}
-	umount "$plan/p10"
+	g5_arm_resize "$plan/p10"
 	tune2fs -L overlay "$dev"
 	sync
 	sfdisk --dump "$disk" > "$plan/current"
 	[ "$(cat "$plan/before")" = "$(cat "$plan/current")" ] || fail "GPT changed during migration"
 	# Reboot into the new GPT before growing ext4. The running root uses this disk.
-	( set -C; printf '%s\n' "$uuid" > /overlay/.g5-resize )
-	sync
 	g5_write_gpt "$disk" < "$plan/after"
 	sync
 	sfdisk --verify "$disk"
-	rm -f "$plan/before" "$plan/after" "$plan/current"
+	sfdisk --dump "$disk" > "$plan/written"
+	g5_verify_written "$plan/after" "$plan/written"
+	sync
+	reboot -f
+	fail "Reboot returned after GPT change"
 }

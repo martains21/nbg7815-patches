@@ -13,11 +13,11 @@ from scripts.modules import required_packages
 class OptionsTest(unittest.TestCase):
     @patch.dict(os.environ, {}, clear=True)
     def test_build_options(self) -> None:
-        """Storage requires rsync attributes. Reject untrusted Kconfig values."""
+        """Storage no longer copies upper. Reject untrusted Kconfig values."""
         self.assertIn("CONFIG_LUCI_LANG_ru=y", settings())
         self.assertIn("CONFIG_PACKAGE_luci-i18n-base-ru=y", settings())
         os.environ.update(EXTENDED_STORAGE="true", EXTRA_PACKAGES="htop curl")
-        self.assertIn("CONFIG_RSYNC_xattr=y", settings())
+        self.assertNotIn("rsync", required_packages(["extended_storage"]))
         self.assertIn("CONFIG_PACKAGE_htop=y", settings())
         os.environ["EXTRA_PACKAGES"] = "curl CONFIG_X=y"
         with self.assertRaises(ValueError):

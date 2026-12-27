@@ -68,16 +68,23 @@ class PartitionTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("sfdisk"), "Linux tools required")
     def test_factory(self) -> None:
         """Run the entire first stage with file-backed GPT and simulated mount points."""
+        self.run_factory(False)
+
+    @unittest.skipUnless(shutil.which("sfdisk"), "Linux tools required")
+    def test_bad_readback(self) -> None:
+        """A mismatched GPT must block both the reboot and an automatic retry."""
+        self.run_factory(True)
+
+    def run_factory(self, corrupt_readback: bool) -> None:
+        """Model a first boot and a second attempt seeing the original partition map."""
         with self.disk.open("wb") as file:
             file.truncate(7405568 * 512)
         subprocess.run(["sfdisk", self.disk], input=self.table, text=True, check=True,
                        stdout=subprocess.DEVNULL)
         (self.root / "volume").mkdir()
         (self.root / "volume/oem").write_text("factory")
-        (self.root / "overlay").mkdir()
         (self.root / "size").write_text("7405568")
         lib = self.lib.replace("/dev/mmcblk0", str(self.disk)).replace("/sys/block/mmcblk0/size", "size")
-        lib = lib.replace("/overlay/.g5-resize", "overlay/.g5-resize")
         script = lib + """
 fail() { echo "$*" >&2; exit 1; }
 g5_check_idle() { :; }
@@ -90,17 +97,54 @@ tune2fs() { :; }
 mount() { :; }
 umount() { :; }
 sync() { :; }
-mktemp() { mkdir plan && echo plan; }
+reboot() { echo reboot >> reboots; exit 0; }
+mktemp() { mkdir -p plan && echo plan; }
 tmp=volume
 uuid=p11-id
 g5_merge_factory
 """
+        if corrupt_readback:
+            script = script.replace('g5_verify_written "$plan/after"', 'g5_verify_written "$plan/before"')
         result = subprocess.run(["sh", "-eu", "-c", script], cwd=self.root, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual({p.name for p in (self.root / "plan/p10").iterdir()}, {"upper", "work"})
-        self.assertEqual(list((self.root / "plan").iterdir()), [self.root / "plan/p10"])
+        if corrupt_readback:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("GPT readback mismatch", result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({p.name for p in (self.root / "plan/p10").iterdir()}, {".g5-resize"})
         self.assertIn("without a backup", result.stderr)
-        self.assertEqual((self.root / "overlay/.g5-resize").read_text(), "p10-id\n")
+        self.assertEqual((self.root / "plan/p10/.g5-resize").read_text(), "p10-id\n")
         table = json.loads(subprocess.check_output(["sfdisk", "--json", self.disk]))["partitiontable"]
         self.assertEqual(len(table["partitions"]), 10)
         self.assertEqual(table["partitions"][-1]["size"], 7098301)
+        retry = script.replace('mkdir "$plan/p10"', 'mkdir -p "$plan/p10"')
+        result = subprocess.run(["sh", "-eu", "-c", retry], cwd=self.root, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Reserved path on p10: .g5-resize", result.stderr)
+        if corrupt_readback:
+            self.assertFalse((self.root / "reboots").exists())
+        else:
+            self.assertEqual((self.root / "reboots").read_text(), "reboot\n")
+
+    @unittest.skipUnless(all(shutil.which(name) for name in ("debugfs", "mkfs.ext4", "e2fsck", "resize2fs")),
+                         "Linux ext4 tools required")
+    def test_ext4_growth(self) -> None:
+        """Check exact factory geometry and marker survival on a private sparse file."""
+        image = self.root / "p10.img"
+        data = self.root / "contents"
+        data.mkdir()
+        (data / ".g5-resize").write_text("expected-uuid")
+        (data / "oem").write_text("retained")
+        with image.open("wb") as disk:
+            disk.truncate(1048576 * 512)
+        subprocess.run(["mkfs.ext4", "-q", "-F", "-b", "4096", "-d", data, image], check=True)
+        with image.open("r+b") as disk:
+            disk.truncate(7098301 * 512)
+        for command in (["e2fsck", "-fp"], ["resize2fs"], ["e2fsck", "-fn"]):
+            subprocess.run([*command, image], check=True, capture_output=True)
+        stats = subprocess.check_output(["debugfs", "-R", "stats", image], text=True, stderr=subprocess.DEVNULL)
+        self.assertRegex(stats, r"Block count:\s+887287\b")
+        for entry in data.iterdir():
+            saved = subprocess.check_output(["debugfs", "-R", f"cat /{entry.name}", image],
+                                            stderr=subprocess.DEVNULL)
+            self.assertEqual(saved, entry.read_bytes())

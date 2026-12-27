@@ -45,38 +45,6 @@ detect_target() {
 	uuid=$(blkid -p -s UUID -o value "$dev") || fail "Cannot identify $dev"
 }
 
-check_mount() {
-	local enabled target device id label fstype
-	mount_index=$((mount_index + 1))
-	config_get_bool enabled "$1" enabled 1
-	[ "$enabled" = 1 ] || return 0
-	config_get target "$1" target
-	config_get device "$1" device
-	config_get id "$1" uuid
-	config_get label "$1" label
-	if [ "$merged" = 1 ] && [ "$target" = /overlay ] && [ "$device" = "$dev" ]; then
-		config_get fstype "$1" fstype
-		[ "$fstype" = ext4 ] && [ -z "$id$label$legacy" ] || fail "Ambiguous legacy fstab"
-		legacy="@mount[$mount_index]"
-		return 0
-	fi
-	case "$target" in /overlay|/) fail "An overlay or root mount is already configured" ;; esac
-	if [ "$device" = "$dev" ] || [ "$id" = "$uuid" ] ||
-		{ [ -n "$label" ] && [ "$label" = "$(blkid -p -s LABEL -o value "$dev")" ]; }; then
-		fail "Partition already reserved in fstab"
-	fi
-}
-
-check_fstab() (
-	# OpenWrt config functions use unset shell variables.
-	set +eu
-	. /lib/functions.sh
-	config_load fstab || fail "Cannot load fstab"
-	mount_index=-1
-	config_foreach check_mount mount
-	printf '%s' "$legacy"
-)
-
 check_target() {
 	[ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || fail "Wrong board"
 	[ "$(cat /sys/block/mmcblk0/device/type)" = MMC ] || fail "Expected internal eMMC"
@@ -92,14 +60,6 @@ check_target() {
 		[ -r "$backing" ] || continue
 		[ "$(cat "$backing")" != "$dev" ] || fail "Destination backs a loop device"
 	done
-	[ "$mode" != early ] || return 0
-	[ -d /overlay/upper ] || fail "Expected a persistent overlay"
-	grep -q ' /overlay ' /proc/mounts || fail "Missing overlay mount"
-	uci -q show fstab >/dev/null || fail "Missing fstab"
-	pending=$(uci changes fstab)
-	[ -z "$pending" ] || fail "Commit or revert pending fstab changes"
-	if uci -q get fstab.g5ext >/dev/null; then fail "Existing g5ext configuration"; fi
-	legacy=$(check_fstab)
 }
 
 # Reject even hidden entries. A newly created ext4 volume may contain lost+found.
@@ -129,9 +89,13 @@ check_layout() {
 		done
 		return
 	fi
-	if [ "$resume" = 1 ]; then
-		[ ! -e "$tmp/.g5-owner" ] && [ -d "$tmp/upper" ] && [ -d "$tmp/work" ] ||
-			fail "Unexpected factory target"
+	if [ -e "$tmp/.g5-resize" ] || [ -L "$tmp/.g5-resize" ]; then
+		[ -f "$tmp/.g5-resize" ] && [ ! -L "$tmp/.g5-resize" ] &&
+			[ "$(cat "$tmp/.g5-resize")" = "$uuid" ] || fail "Invalid resize marker"
+		for name in etc .g5-owner upper work; do
+			[ ! -e "$tmp/$name" ] || fail "Unexpected factory target"
+		done
+		return
 	fi
 	if [ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ]; then
 		check_empty
@@ -147,37 +111,6 @@ check_layout() {
 	fi
 }
 
-prepare_overlay() {
-	local stage="$tmp/.g5-stage" previous
-	mkdir -m 700 "$stage"
-	mkdir "$stage/work"
-	rsync -aHAX --numeric-ids "$internal/upper/" "$stage/upper/"
-	# Strip legacy extroot markers only in the staged copy.
-	local etc="$stage/upper/etc"
-	[ ! -L "$etc" ] || fail "Unexpected etc symlink"
-	rm -f "$etc/.extroot-default" "$etc/.extroot-uuid"
-	# Keep the boot selector on the internal layer only, out of future backups.
-	if [ -n "$legacy" ]; then
-		uci -c "$stage/upper/etc/config" set "fstab.$legacy.enabled=0"
-		uci -c "$stage/upper/etc/config" commit fstab
-	fi
-	sync
-	if [ -d "$tmp/upper" ]; then
-		previous="$tmp/.g5-retired"
-		mkdir -m 700 "$previous"
-		mv "$tmp/upper" "$tmp/work" "$previous/"
-	fi
-	mv "$stage/upper" "$stage/work" "$tmp/"
-	if [ ! -e "$tmp/.g5-owner" ]; then
-		printf 'nbg7815-v1 %s\n' "$uuid" > "$tmp/.g5-owner"
-	fi
-	rmdir "$stage"
-	if [ -n "${previous:-}" ]; then
-		sync
-		printf 'nbg7815-v1 %s\n' "$uuid" > "$previous/ready"
-	fi
-}
-
 cleanup() {
 	if [ "$mounted" = 1 ]; then umount "$tmp" || return 1; fi
 	rmdir "$tmp"
@@ -187,6 +120,7 @@ cleanup() {
 prepare_direct() {
 	printf 'nbg7815-v1 %s\n' "$uuid" > "$tmp/.g5-pending"
 	sync
+	if [ -f "$tmp/.g5-resize" ]; then rm "$tmp/.g5-resize"; fi
 	if [ -d "$tmp/upper" ]; then
 		mkdir -m 700 "$tmp/.g5-retired"
 		mv "$tmp/upper" "$tmp/work" "$tmp/.g5-retired/"
@@ -200,7 +134,7 @@ prepare_direct() {
 	echo "$G5_INSTALL" > /tmp/nbg7815-route
 }
 
-# block checks upper/etc/config before etc/config on an initialized loop.
+# Only the internal loop contains the Extroot selector.
 publish_selector() {
 	local directory="$1" selector
 	mkdir -p "$directory"
@@ -216,43 +150,57 @@ EOF
 	sync
 }
 
-legacy=
-merged=0
+# Only an unconsumed installation header can enter this stage.
+prepare_disk() {
+	check_target
+	e2fsck -fn "$dev" || fail "Filesystem check failed"
+	mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$tmp"
+	mounted=1
+	check_layout
+	if [ "$merged" = 0 ]; then
+		. /lib/nbg7815-merge.sh
+		g5_merge_factory
+		fail "Factory merge returned"
+	fi
+	local resize=0
+	if [ -f "$tmp/.g5-resize" ]; then resize=1; fi
+	umount "$tmp"
+	mounted=0
+	if [ "$resize" = 1 ]; then
+		sfdisk --verify /dev/mmcblk0
+		e2fsck -fp "$dev" || [ "$?" = 1 ] || fail "Pre-resize check failed"
+		resize2fs "$dev"
+		e2fsck -fn "$dev"
+	fi
+	printf '%s %s\n' "$uuid" "$resize" > /tmp/nbg7815-checked
+}
+
 mode=${1:-}
-internal=/overlay
+merged=0
 case "$mode" in
-	early) internal=/tmp/overlay ;;
-	auto) [ -f /tmp/nbg7815-storage-firstboot ] || fail "First boot only" ;;
-	*) fail "Expected auto or early" ;;
+	before)
+		case "${G5_INSTALL:-}" in clean|restore) ;; *) fail "Missing installation header" ;; esac
+		loop=${G5_LOOP##*/} ;;
+	early)
+		loop=
+		while read -r source target filesystem options rest; do
+			[ "$target" = /tmp/overlay ] || continue
+			case "$source:$filesystem:$options" in
+				/dev/loop[0-9]*:ext4:rw,*|/dev/loop[0-9]*:f2fs:rw,*) loop=${source##*/} ;;
+			esac
+		done < /proc/mounts ;;
+	*) fail "Expected before or early" ;;
 esac
-loop=
-while read -r source target filesystem options rest; do
-	[ "$target" = "$internal" ] || continue
-	case "$source:$filesystem:$options" in
-		/dev/loop[0-9]*:ext4:rw,*|/dev/loop[0-9]*:f2fs:rw,*) loop=${source##*/} ;;
-	esac
-done < /proc/mounts
-[ -n "$loop" ] || fail "Expected standard writable OpenWrt loop overlay"
+case "$loop" in loop[0-9]*) ;; *) fail "Expected OpenWrt loop overlay" ;; esac
 case "$(cat "/sys/block/$loop/loop/backing_file")" in
 	/dev/mmcblk0p4|/dev/mmcblk0p8|/dev/root) ;;
 	*) fail "Unexpected overlay backing device" ;;
 esac
 detect_target
-resume=0
-if [ "$mode" = early ] && [ -f "$internal/.g5-resize" ]; then
-	[ "$merged" = 1 ] && [ "$(cat "$internal/.g5-resize")" = "$uuid" ] ||
-		fail "Interrupted GPT migration"
-	[ -z "${G5_INSTALL:-}" ] && [ "$(readlink "$internal/.fs_state")" = 2 ] ||
-		fail "Internal overlay not ready"
-	for entry in upper upper/etc upper/etc/config; do
-		[ -d "$internal/$entry" ] && [ ! -L "$internal/$entry" ] || fail "Invalid internal $entry"
-	done
-	resume=1
-elif [ "$mode" = early ]; then
-	if [ "$merged" = 0 ]; then
-		echo factory > /tmp/nbg7815-route
-		exit 0
-	fi
+case "$uuid" in ''|*[!0-9a-fA-F-]*) fail "Invalid UUID" ;; esac
+[ "${#uuid}" = 36 ] || fail "Expected a 36-character UUID"
+if [ "$mode" = early ]; then
+	[ "$merged" = 1 ] || fail "Factory layout still present"
 	case "${G5_INSTALL:-}" in
 		'')
 			[ -f /tmp/overlay/etc/config/fstab ] || [ -f /tmp/overlay/upper/etc/config/fstab ] || fail "Missing selector"
@@ -267,59 +215,22 @@ elif [ "$mode" = early ]; then
 		[ ! -e "/tmp/overlay/$entry" ] && [ ! -L "/tmp/overlay/$entry" ] || fail "Existing internal overlay"
 	done
 fi
-[ ! -e /overlay/.g5-resize ] || fail "Factory resize requires preinit"
-case "$uuid" in ''|*[!0-9a-fA-F-]*) fail "Invalid UUID" ;; esac
-[ "${#uuid}" = 36 ] || fail "Expected a 36-character UUID"
-check_target
-e2fsck -fn "$dev" || fail "Filesystem check failed"
 tmp=$(mktemp -d)
 mounted=0
 trap cleanup EXIT
 trap 'exit 1' INT TERM
-mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$tmp"
-mounted=1
-check_layout
-echo "Checked $dev ($uuid)"
-if [ "$merged" = 0 ]; then
-	. /lib/nbg7815-merge.sh
-	g5_merge_factory
+if [ "$mode" = before ]; then
+	prepare_disk
 	exit 0
 fi
-umount "$tmp"
-mounted=0
-if [ "$resume" = 1 ]; then
-	# resize2fs needs a recorded full check, which e2fsck -n cannot provide.
-	e2fsck -fp "$dev" || [ "$?" = 1 ] || fail "Pre-resize check failed"
-	resize2fs "$dev"
-	e2fsck -fn "$dev"
-fi
+read -r checked resize < /tmp/nbg7815-checked
+[ "$checked" = "$uuid" ] || fail "Destination changed"
 mount -t ext4 -o nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
 check_layout
-if [ "$resume" = 1 ]; then
-	prepare_overlay
-	sync
-	umount "$tmp"
-	mounted=0
-	publish_selector "$internal/upper/etc/config"
-	rm "$internal/.g5-resize"
-	sync
-	echo active > /tmp/nbg7815-route
-	exit 0
+if [ -f "$tmp/.g5-resize" ]; then
+	[ "$resize" = 1 ] || fail "Missing resize verification"
+else
+	[ "$resize" = 0 ] || fail "Lost resize marker"
 fi
-if [ "$mode" = early ]; then
-	prepare_direct
-	exit 0
-fi
-prepare_overlay
-sync
-umount "$tmp"
-mounted=0
-if [ -n "$legacy" ]; then uci set "fstab.$legacy.enabled=0"; fi
-uci set fstab.g5ext=mount
-uci set "fstab.g5ext.uuid=$uuid"
-uci set fstab.g5ext.target=/overlay
-uci set fstab.g5ext.fstype=ext4
-uci set fstab.g5ext.enabled=1
-uci commit fstab
-echo "Prepared $dev. Verify the /overlay mount after reboot."
+prepare_direct

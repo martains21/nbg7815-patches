@@ -78,14 +78,17 @@ class ImageTest(unittest.TestCase):
                 source = root / "files"
                 source.mkdir()
                 if storage:
-                    for name in ("etc/init.d/nbg7815-storage", "lib/nbg7815-merge.sh",
-                                 "etc/uci-defaults/99_nbg7815_storage", "usr/sbin/nbg7815-extroot",
-                                 "usr/bin/rsync", "sbin/block", "usr/sbin/blkid", "usr/sbin/e2fsck",
+                    for name in ("lib/nbg7815-direct", "lib/nbg7815-merge.sh",
+                                 "lib/preinit/79_nbg7815_guard", "lib/preinit/81_nbg7815_confirm",
+                                 "usr/sbin/nbg7815-extroot",
+                                 "sbin/block", "usr/sbin/blkid", "usr/sbin/e2fsck",
                                  "usr/sbin/sfdisk", "usr/sbin/tune2fs", "usr/sbin/resize2fs"):
                         (source / name).parent.mkdir(parents=True, exist_ok=True)
                         (source / name).touch()
+                    (source / "lib/libfstools.so").write_bytes(b"G5_INSTALL G5_LOOP /lib/nbg7815-direct")
+                    (source / "etc/init.d").mkdir(parents=True)
                     (source / "etc/rc.d").mkdir()
-                    for priority, name in (("12", "nbg7815-storage"), ("95", "done"), ("99", "nbg7815-finalize")):
+                    for priority, name in (("95", "done"), ("99", "nbg7815-finalize")):
                         (source / "etc/init.d" / name).touch()
                         (source / f"etc/rc.d/S{priority}{name}").symlink_to(f"../init.d/{name}")
                 image = root / "root"
@@ -102,7 +105,7 @@ class ImageTest(unittest.TestCase):
                     for name in ("root", "kernel", "CONTROL"):
                         archive.add(root / name, "sysupgrade-zyxel_nbg7815/" + name)
                 report = directory / "modules.txt"
-                report.write_text("Modules: region " + ("extended_storage" if storage else "") +
+                report.write_text("Modules: region " + ("extended_storage\nDirect Extroot: enabled" if storage else "") +
                                   "\nDependencies: " + ("sfdisk" if storage else "") + "\n. revision\nabc\n")
                 sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in directory.iterdir()]
                 (directory / "sha256sums").write_text("".join(sums))

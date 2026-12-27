@@ -25,8 +25,6 @@ def settings() -> list[str]:
             raise ValueError(f"Invalid EXTRA_PACKAGES name: {package!r}")
     options = [f"CONFIG_PACKAGE_{package}=y" for package in packages]
     options.extend(["CONFIG_LUCI_LANG_ru=y", "CONFIG_PACKAGE_luci-i18n-base-ru=y"])
-    if enabled("EXTENDED_STORAGE"):
-        options.extend(["CONFIG_RSYNC_xattr=y", "CONFIG_RSYNC_acl=y"])
     return options
 
 

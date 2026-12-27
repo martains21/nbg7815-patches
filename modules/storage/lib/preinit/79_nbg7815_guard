@@ -5,14 +5,17 @@ g5_stop() {
 	while :; do sleep 60; done
 }
 
+# Only normal preinit may prepare an installation, never a manual failsafe mount.
+g5_begin() {
+	export G5_BOOT=1
+}
+
 g5_guard() {
+	unset G5_BOOT
 	local route uuid
 	[ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || return 0
 	route=$(cat /tmp/nbg7815-route)
 	case "$route" in
-		factory)
-			grep -Eq '^/dev/loop[0-9]+ /overlay (ext4|f2fs) rw,' /proc/mounts || g5_stop "Missing internal overlay"
-			return 0 ;;
 		active|clean|restore) ;;
 		*) g5_stop "Storage preparation failed" ;;
 	esac
@@ -29,7 +32,6 @@ g5_guard() {
 
 # 80_mount_root syncs the restored files before this hook.
 g5_confirm() {
-
 	case "$(cat /tmp/nbg7815-route)" in
 		clean|restore)
 			sync
@@ -39,5 +41,6 @@ g5_confirm() {
 }
 
 if [ "$INITRAMFS" != 1 ]; then
+	boot_hook_add preinit_main g5_begin
 	boot_hook_add preinit_mount_root g5_guard
 fi

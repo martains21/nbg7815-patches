@@ -65,7 +65,8 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     expect("bin/fanctl", daemon)
     expect("etc/config/fanctld", daemon)
     service("nbg7815", "98", controls)
-    service("nbg7815-storage", "12", storage)
+    legacy_storage = storage and "etc/init.d/nbg7815-storage" in paths
+    service("nbg7815-storage", "12", legacy_storage)
     service("nbg7815-finalize", "99", storage)
     if storage:
         service("done", "95", True)
@@ -97,10 +98,10 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     expect("usr/share/rpcd/acl.d/nbg7815.json", page)
     expect("usr/libexec/nbg7815-cooling", page)
     expect("usr/sbin/nbg7815-extroot", storage)
-    expect("etc/uci-defaults/99_nbg7815_storage", storage)
+    expect("etc/uci-defaults/99_nbg7815_storage", legacy_storage)
     expect("lib/nbg7815-merge.sh", storage and merge)
     if storage:
-        tools = ["rsync", "blkid", "block", "e2fsck"]
+        tools = ["blkid", "block", "e2fsck"]
         if merge:
             tools.extend(["sfdisk", "resize2fs", "tune2fs"])
         for tool in tools:
@@ -144,11 +145,16 @@ def verify(directory: Path, revision: str) -> None:
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
                     manual_bt="Bluetooth startup: manual" in report, bluez="bluez-daemon" in dependencies)
+        if "extended_storage" in modules and "rsync" not in dependencies:
+            if "etc/init.d/nbg7815-storage" in paths or "Direct Extroot: enabled" not in report:
+                raise ValueError("Unexpected storage startup mode")
         if "Direct Extroot: enabled" in report:
             for path in ("lib/nbg7815-direct", "lib/preinit/79_nbg7815_guard", "lib/preinit/81_nbg7815_confirm"):
                 if path not in paths:
                     raise ValueError(f"Missing direct Extroot helper: {path}")
             library = subprocess.check_output(["unsquashfs", "-cat", squashfs, "lib/libfstools.so"])
+            if "rsync" not in dependencies and b"G5_LOOP" not in library:
+                raise ValueError("Missing pre-format GPT hook")
             if b"/lib/nbg7815-direct" not in library or b"G5_INSTALL" not in library:
                 raise ValueError("Missing direct Extroot patch in libfstools")
         if "nbg7815-pair" in dependencies and "usr/libexec/rpcd/nbg7815.pair" not in paths:
