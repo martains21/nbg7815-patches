@@ -56,6 +56,8 @@ class AutomaticStorageTest(unittest.TestCase):
         for prefix in ("tmp/", "sys/", "proc/", "overlay/", "dev/mmc"):
             source = source.replace(" /" + prefix, " ./" + prefix).replace('"/' + prefix, '"./' + prefix)
         source = source.replace("dev=/dev/mmc", "dev=./dev/mmc")
+        source = source.replace("internal=/tmp/", "internal=./tmp/")
+        source = source.replace('"$internal/upper/"', '"${internal#/}/upper/"')
         self.write("functions", """
 config_load() { :; }
 config_foreach() { "$1" section; }
@@ -68,7 +70,10 @@ config_get() {
         mock = """
 scenario=$1
 real_rsync=${G5_TEST_LINUX:-0}
-set -- auto
+case "$scenario" in
+    early*) set -- early ;;
+    *) set -- auto ;;
+esac
 blkid() {
     case "$3" in
         TYPE) echo ext4 ;;
@@ -81,21 +86,21 @@ uci() { echo "$*" >> commands; [ "$*" != "-q get fstab.g5ext" ]; }
 e2fsck() {
     if [ "$1" = -fp ]; then
         echo precheck >> commands
-        [ "$scenario" != uncorrected ] || return 4
+        [ "$scenario" != early-uncorrected ] || return 4
     fi
     [ "$scenario" != dirty ]
 }
 resize2fs() { echo resize >> commands; }
 mount() { echo "$*" >> commands; }
 umount() { :; }
-mktemp() { if [ "$#" = 1 ]; then echo volume; else command mktemp "$@"; fi; }
+mktemp() { if [ "$1" = -d ]; then echo volume; else command mktemp "$@"; fi; }
 rmdir() { if [ "$1" != volume ]; then command rmdir "$1"; fi; }
 rsync() {
-    [ "$scenario" != full ] || return 1
+    [ "$scenario" != full ] && [ "$scenario" != early-full ] || return 1
     if [ "$real_rsync" = 1 ]; then
         command rsync "$@"
     else
-        cp -R ./overlay/upper "$4"
+        cp -R "$3" "$4"
     fi
 }
 sync() { :; }
@@ -338,25 +343,42 @@ boot
         self.assertNotEqual(self.migrate().returncode, 0)
         self.assertNotIn("commit fstab", (self.root / "commands").read_text())
 
-    def test_resize_check_failure(self) -> None:
-        """Keep the recovery marker when the forced check fails."""
+    def factory_resume(self) -> None:
+        """Model the internal loop and factory p10 after the GPT reboot."""
         self.merged_layout()
-        self.write("overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
-        self.assertNotEqual(self.migrate("uncorrected").returncode, 0)
-        self.assertTrue((self.root / "overlay/.g5-resize").exists())
-        self.assertNotIn("resize", (self.root / "commands").read_text())
+        (self.volume / "upper/old").unlink()
+        self.write("proc/mounts", "/dev/loop0 ./tmp/overlay ext4 rw,noatime 0 0")
+        self.write("tmp/overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
+        self.write("tmp/overlay/upper/etc/config/fstab", "# original")
+        self.write("tmp/overlay/upper/etc/config/network", "from first boot")
 
-    def test_resume(self) -> None:
-        """Only resize after reboot into the expected GPT and filesystem UUID."""
-        self.merged_layout()
-        (self.root / "tmp/nbg7815-storage-firstboot").unlink()
-        self.write("overlay/.g5-resize", "wrong")
-        self.assertNotEqual(self.migrate().returncode, 0)
-        self.write("overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
-        result = self.migrate()
+    def test_early_factory_resume(self) -> None:
+        """Switch before pivot only after a completed first boot with matching UUID."""
+        self.factory_resume()
+        self.assertIn("not ready", self.migrate("early").stderr)
+        (self.root / "tmp/overlay/.fs_state").symlink_to("2")
+        result = self.migrate("early")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((self.root / "overlay/.g5-resize").exists())
+        self.assertEqual((self.volume / "upper/etc/config/network").read_text(), "from first boot\n")
+        self.assertEqual((self.volume / "upper/etc/config/fstab").read_text(), "# original\n")
+        self.assertIn("g5ext", (self.root / "tmp/overlay/upper/etc/config/fstab").read_text())
+        self.assertFalse((self.root / "tmp/overlay/.g5-resize").exists())
+        self.assertEqual((self.root / "tmp/nbg7815-route").read_text(), "active\n")
         self.assertEqual((self.root / "commands").read_text().count("resize"), 1)
+
+    def test_resume_errors(self) -> None:
+        """Do not publish Extroot after wrong UUID, failed fsck or failed rsync."""
+        self.factory_resume()
+        (self.root / "tmp/overlay/.fs_state").symlink_to("2")
+        self.write("tmp/overlay/.g5-resize", "wrong")
+        self.assertIn("Interrupted GPT", self.migrate("early").stderr)
+        self.write("tmp/overlay/.g5-resize", "11111111-2222-3333-4444-555555555555")
+        self.assertIn("Pre-resize check failed", self.migrate("early-uncorrected").stderr)
+        self.assertNotIn("resize", (self.root / "commands").read_text())
+        self.assertNotEqual(self.migrate("early-full").returncode, 0)
+        self.assertTrue((self.root / "tmp/overlay/.g5-resize").exists())
+        self.assertFalse((self.root / "tmp/nbg7815-route").exists())
+        self.assertEqual((self.root / "tmp/overlay/upper/etc/config/fstab").read_text(), "# original\n")
 
     def test_merged_overlay(self) -> None:
         """Adopt legacy p10 once, retaining the old upper and disabling its duplicate mount."""

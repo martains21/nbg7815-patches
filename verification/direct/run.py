@@ -58,12 +58,16 @@ def build_rom(inputs: Path, work: Path) -> int:
     [ "$(cat /sys/block/vdb/serial)" = g5-lab-data ] || fail "Missing lab disk"
     dev=/dev/vdb
     merged=1
+    if grep -qw factory /proc/cmdline; then merged=0; fi
     uuid=$(blkid -p -s UUID -o value "$dev")
 }
 """ + source[end:]
     source = source.replace("/dev/root)", "/dev/root|/dev/vda)")
     source = source.replace("cat /sys/block/mmcblk0/device/type", "echo MMC")
-    source = source.replace("mode=${1:-}", """if grep -qw missing /proc/cmdline; then
+    source = source.replace("mode=${1:-}", """# The lab disk is already full size. Linux tests exercise rsync separately.
+resize2fs() { echo "LAB resize" >/dev/console; }
+rsync() { cp -a "$3" "$4"; }
+if grep -qw missing /proc/cmdline; then
     rm /tmp/overlay/etc/config/fstab
 fi
 mode=${1:-}""")
@@ -128,21 +132,22 @@ def run(inputs: Path, work: Path) -> None:
     kernel = checked(inputs / (PREFIX + "kernel.bin"),
                      "10380bc7e628ab16c5a946894b42739d8ed00eebdb41b963776e14e689ece711")
     offset = build_rom(inputs, work)
-    for case in ("upgrade", "restart", "lost", "rotate", "reset", "clean", "interrupted",
+    for case in ("factory", "resume", "steady", "upgrade", "restart", "lost", "rotate", "reset", "clean", "interrupted",
                  "missing", "fallback", "badarchive", "extractfail"):
-        if case not in ("restart", "lost", "interrupted", "missing"):
+        if case not in ("resume", "steady", "restart", "lost", "interrupted", "missing"):
             flash(work, offset, case)
-        if case not in ("restart", "lost", "rotate", "reset", "interrupted", "missing"):
+        if case not in ("resume", "steady", "restart", "lost", "rotate", "reset", "interrupted", "missing"):
             shutil.copyfile(inputs / "disks/empty.img", work / "data.img")
         log = boot(kernel, work, case)
         if case in BLOCKED:
             print(case, "blocked", flush=True)
             continue
-        source = "/dev/vdb"
+        source = "/dev/loop0" if case == "factory" else "/dev/vdb"
         value = "" if case in ("clean", "reset") else "restored"
-        expected = f"LAB root={value} upper={value} data=data-kept"
+        expected = f"LAB root={value} upper={value} data=" + ("" if case == "factory" else "data-kept")
         if (f"{source} /overlay ext4 rw" not in log or expected not in log or
-                log.count("- config restore -") != int(case in ("upgrade", "rotate")) or
+                log.count("- config restore -") != int(case in ("factory", "upgrade", "rotate")) or
+                log.count("LAB resize") != int(case == "resume") or
                 ("LAB old upper visible" in log) != (case in ("upgrade", "restart"))):
             raise RuntimeError(f"{case}: unexpected boot result\n{log[-1800:]}")
         print(case, source, expected, flush=True)

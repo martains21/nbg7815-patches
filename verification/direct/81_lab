@@ -15,6 +15,13 @@ report_lab() {
 		fi
 		[ ! -e /etc/g5-old ] || echo "LAB old upper visible"
 		if grep -qw clean /proc/cmdline; then touch /overlay/.g5-pending; fi
+		if grep -qw factory /proc/cmdline; then
+			mkdir -p /etc/config /tmp/lab-p10
+			echo "# original" >/etc/config/fstab
+			mount -t ext4 /dev/vdb /tmp/lab-p10 && mkdir /tmp/lab-p10/upper /tmp/lab-p10/work
+			umount /tmp/lab-p10
+			blkid -p -s UUID -o value /dev/vdb >/overlay/.g5-resize
+		fi
 		mount_root done
 		sync
 		echo "LAB done"

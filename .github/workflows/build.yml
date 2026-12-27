@@ -84,7 +84,7 @@ on:
         type: boolean
         default: false
       extended_storage:
-        description: Erase factory p11 without backup (GPT rewrite, two reboots) or reuse merged p10
+        description: Erase factory p11 without backup (GPT rewrite, one extra reboot) or reuse merged p10
         type: boolean
         default: false
       extra_packages:

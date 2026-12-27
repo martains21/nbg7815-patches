@@ -129,8 +129,11 @@ check_layout() {
 		done
 		return
 	fi
+	if [ "$resume" = 1 ]; then
+		[ ! -e "$tmp/.g5-owner" ] && [ -d "$tmp/upper" ] && [ -d "$tmp/work" ] ||
+			fail "Unexpected factory target"
+	fi
 	if [ ! -e "$tmp/upper" ] && [ ! -e "$tmp/work" ]; then
-		[ ! -e /overlay/.g5-resize ] || fail "Incomplete factory migration"
 		check_empty
 		return
 	fi
@@ -148,7 +151,7 @@ prepare_overlay() {
 	local stage="$tmp/.g5-stage" previous
 	mkdir -m 700 "$stage"
 	mkdir "$stage/work"
-	rsync -aHAX --numeric-ids /overlay/upper/ "$stage/upper/"
+	rsync -aHAX --numeric-ids "$internal/upper/" "$stage/upper/"
 	# Strip legacy extroot markers only in the staged copy.
 	local etc="$stage/upper/etc"
 	[ ! -L "$etc" ] || fail "Unexpected etc symlink"
@@ -193,17 +196,24 @@ prepare_direct() {
 	sync
 	umount "$tmp"
 	mounted=0
-	mkdir -p /tmp/overlay/etc/config
-	cat > /tmp/overlay/etc/config/g5-new <<EOF
+	publish_selector /tmp/overlay/etc/config
+	echo "$G5_INSTALL" > /tmp/nbg7815-route
+}
+
+# block checks upper/etc/config before etc/config on an initialized loop.
+publish_selector() {
+	local directory="$1" selector
+	mkdir -p "$directory"
+	selector=$(mktemp "$directory/g5.XXXXXX")
+	cat > "$selector" <<EOF
 config mount 'g5ext'
 	option uuid '$uuid'
 	option target '/overlay'
 	option fstype 'ext4'
 	option enabled '1'
 EOF
-	mv /tmp/overlay/etc/config/g5-new /tmp/overlay/etc/config/fstab
+	mv "$selector" "$directory/fstab"
 	sync
-	echo "$G5_INSTALL" > /tmp/nbg7815-route
 }
 
 legacy=
@@ -212,7 +222,7 @@ mode=${1:-}
 internal=/overlay
 case "$mode" in
 	early) internal=/tmp/overlay ;;
-	auto) [ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || fail "First boot only" ;;
+	auto) [ -f /tmp/nbg7815-storage-firstboot ] || fail "First boot only" ;;
 	*) fail "Expected auto or early" ;;
 esac
 loop=
@@ -228,8 +238,18 @@ case "$(cat "/sys/block/$loop/loop/backing_file")" in
 	*) fail "Unexpected overlay backing device" ;;
 esac
 detect_target
-if [ "$mode" = early ]; then
-	if [ "$merged" = 0 ] || [ -f /tmp/overlay/.g5-resize ]; then
+resume=0
+if [ "$mode" = early ] && [ -f "$internal/.g5-resize" ]; then
+	[ "$merged" = 1 ] && [ "$(cat "$internal/.g5-resize")" = "$uuid" ] ||
+		fail "Interrupted GPT migration"
+	[ -z "${G5_INSTALL:-}" ] && [ "$(readlink "$internal/.fs_state")" = 2 ] ||
+		fail "Internal overlay not ready"
+	for entry in upper upper/etc upper/etc/config; do
+		[ -d "$internal/$entry" ] && [ ! -L "$internal/$entry" ] || fail "Invalid internal $entry"
+	done
+	resume=1
+elif [ "$mode" = early ]; then
+	if [ "$merged" = 0 ]; then
 		echo factory > /tmp/nbg7815-route
 		exit 0
 	fi
@@ -247,10 +267,7 @@ if [ "$mode" = early ]; then
 		[ ! -e "/tmp/overlay/$entry" ] && [ ! -L "/tmp/overlay/$entry" ] || fail "Existing internal overlay"
 	done
 fi
-if [ -f /overlay/.g5-resize ]; then
-	[ "$merged" = 1 ] && [ "$(cat /overlay/.g5-resize)" = "$uuid" ] ||
-		fail "Interrupted GPT migration. Check disk before retrying"
-fi
+[ ! -e /overlay/.g5-resize ] || fail "Factory resize requires preinit"
 case "$uuid" in ''|*[!0-9a-fA-F-]*) fail "Invalid UUID" ;; esac
 [ "${#uuid}" = 36 ] || fail "Expected a 36-character UUID"
 check_target
@@ -270,7 +287,7 @@ if [ "$merged" = 0 ]; then
 fi
 umount "$tmp"
 mounted=0
-if [ -f /overlay/.g5-resize ]; then
+if [ "$resume" = 1 ]; then
 	# resize2fs needs a recorded full check, which e2fsck -n cannot provide.
 	e2fsck -fp "$dev" || [ "$?" = 1 ] || fail "Pre-resize check failed"
 	resize2fs "$dev"
@@ -279,6 +296,17 @@ fi
 mount -t ext4 -o nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
 check_layout
+if [ "$resume" = 1 ]; then
+	prepare_overlay
+	sync
+	umount "$tmp"
+	mounted=0
+	publish_selector "$internal/upper/etc/config"
+	rm "$internal/.g5-resize"
+	sync
+	echo active > /tmp/nbg7815-route
+	exit 0
+fi
 if [ "$mode" = early ]; then
 	prepare_direct
 	exit 0
@@ -294,7 +322,4 @@ uci set fstab.g5ext.target=/overlay
 uci set fstab.g5ext.fstype=ext4
 uci set fstab.g5ext.enabled=1
 uci commit fstab
-if [ -f /overlay/.g5-resize ]; then
-	rm /overlay/.g5-resize
-fi
 echo "Prepared $dev. Verify the /overlay mount after reboot."
