@@ -1,0 +1,3 @@
+#!/bin/sh
+[ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || exit 0
+exec /usr/sbin/nbg7815-extroot early >/dev/console 2>&1

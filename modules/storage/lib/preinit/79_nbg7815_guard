@@ -1,0 +1,43 @@
+# A failed Extroot must never silently start a second, unconfigured LAN.
+g5_stop() {
+	echo "NBG7815 storage: $1. Reboot into failsafe for recovery." >/dev/console
+	type preinit_ip_deconfig >/dev/null 2>&1 && preinit_ip_deconfig
+	while :; do sleep 60; done
+}
+
+g5_guard() {
+	local route uuid
+	[ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || return 0
+	route=$(cat /tmp/nbg7815-route)
+	case "$route" in
+		factory)
+			grep -Eq '^/dev/loop[0-9]+ /overlay (ext4|f2fs) rw,' /proc/mounts || g5_stop "Missing internal overlay"
+			return 0 ;;
+		active|clean|restore) ;;
+		*) g5_stop "Storage preparation failed" ;;
+	esac
+	grep -q '^/dev/mmcblk0p10 /overlay ext4 rw,' /proc/mounts &&
+		grep -q ' / overlay rw,.*,upperdir=/overlay/upper,' /proc/mounts || g5_stop "Wrong overlay"
+	uuid=$(blkid -p -s UUID -o value /dev/mmcblk0p10) || g5_stop "Missing UUID"
+	[ "$(cat /overlay/.g5-owner)" = "nbg7815-v1 $uuid" ] || g5_stop "Wrong owner"
+	if [ "$route" = active ]; then
+		[ ! -e /overlay/.g5-pending ] || g5_stop "Incomplete installation"
+	else
+		[ "$(cat /overlay/.g5-pending)" = "nbg7815-v1 $uuid" ] || g5_stop "Missing installation marker"
+	fi
+}
+
+# 80_mount_root syncs the restored files before this hook.
+g5_confirm() {
+
+	case "$(cat /tmp/nbg7815-route)" in
+		clean|restore)
+			sync
+			rm /overlay/.g5-pending || g5_stop "Cannot confirm installation"
+			sync ;;
+	esac
+}
+
+if [ "$INITRAMFS" != 1 ]; then
+	boot_hook_add preinit_mount_root g5_guard
+fi

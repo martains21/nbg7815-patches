@@ -1,4 +1,5 @@
 # Run once per newly installed firmware, after the default fstab is generated.
 [ "$(board_name)" = zyxel,nbg7815 ] || exit 0
 [ ! -e /tmp/.failsafe ] || exit 0
+[ "$(cat /tmp/nbg7815-route)" = factory ] || exit 0
 touch /tmp/nbg7815-storage-firstboot

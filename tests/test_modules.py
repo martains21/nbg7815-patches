@@ -21,7 +21,7 @@ class ModulesTest(unittest.TestCase):
         workspace = TemporaryDirectory()
         self.addCleanup(workspace.cleanup)
         self.root = Path(workspace.name)
-        for name in (PROFILE, GENERATOR, DTS, LEDS, "package/base-files/files/etc/diag.sh"):
+        for name in (PROFILE, GENERATOR, DTS, LEDS, "package/base-files/files/lib/preinit/80_mount_root", "package/base-files/files/etc/diag.sh"):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(Path("openwrt") / name, dest)
@@ -33,7 +33,7 @@ class ModulesTest(unittest.TestCase):
             for modules in combinations(modules_available, size):
                 with self.subTest(modules=modules):
                     root = self.root / str(modules)
-                    for name in (PROFILE, GENERATOR, DTS, LEDS, "package/base-files/files/etc/diag.sh"):
+                    for name in (PROFILE, GENERATOR, DTS, LEDS, "package/base-files/files/lib/preinit/80_mount_root", "package/base-files/files/etc/diag.sh"):
                         (root / name).parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(self.root / name, root / name)
                     apply_modules(root, list(modules), True)
@@ -109,6 +109,10 @@ class ModulesTest(unittest.TestCase):
         shutil.copyfile(Path("openwrt") / config, self.root / config)
         modules = ["extended_storage", "fan", "pwm", "led", "thermal"]
         apply_modules(self.root, modules, False)
+        patch = "package/system/fstools/patches/990-nbg7815-direct.patch"
+        self.assertEqual((self.root / patch).read_bytes(),
+                         Path("modules/storage-fstools/990-nbg7815-direct.patch").read_bytes())
+        self.assertTrue((self.root / BASE_FILES / "lib/nbg7815-direct").stat().st_mode & 0o111)
         apply_modules(self.root, modules, False)
         self.assertEqual((self.root / PROFILE).read_text().count("kmod-gpio-pwm"), 1)
         self.assertTrue((self.root / BASE_FILES / "usr/sbin/nbg7815-extroot").is_file())

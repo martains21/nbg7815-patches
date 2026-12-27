@@ -20,7 +20,7 @@ boot() {
 		return $?
 	fi
 	[ -d "$old" ] && [ ! -L "$old" ] || return 0
-	[ ! -e /overlay/.g5-stage ] && [ ! -e /overlay/.g5-resize ] || return 1
+	[ ! -e /overlay/.g5-pending ] && [ ! -e /overlay/.g5-stage ] && [ ! -e /overlay/.g5-resize ] || return 1
 	while read -r source target fs options rest; do
 		case "$target:$fs:$options" in
 			/overlay:ext4:rw,*) dev=$source ;;

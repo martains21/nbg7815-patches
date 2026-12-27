@@ -41,6 +41,8 @@ def module_files(name: str, *, country: str = "PA", controls: str = "", features
         if not path.is_file():
             continue
         destination = Path("package/nbg7815-pair") if name == "pair-agent" else BASE_FILES
+        if name == "storage-fstools":
+            destination = Path("package/system/fstools/patches")
         target = destination / path.relative_to(directory)
         mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
@@ -122,6 +124,8 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
             else:
                 parts.append(module_files("fanctld"))
         if name == "extended_storage":
+            parts.append(module_files("storage-fstools"))
+            parts.append((PATCHES / "storage-restore.patch").read_text())
             name = "storage"
         if name not in ("fan", "thermal", "pwm"):
             parts.append(module_files(name, country=country))
@@ -224,6 +228,7 @@ if __name__ == "__main__":
             report.write_text(f"Modules checked and applied or present: {' '.join(selected)}\n"
                               f"Country: {options.country.upper()}\nWiFi: {options.wifi}\n"
                               f"Fan profile: {options.fan_profile}\n"
+                              f"Direct Extroot: {'enabled' if 'extended_storage' in selected else 'disabled'}\n"
                               f"Dependencies: {' '.join(required_packages(selected))}\n")
     except ValueError as error:
         parser.error(str(error))

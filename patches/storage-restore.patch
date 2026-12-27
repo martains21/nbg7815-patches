@@ -1,0 +1,13 @@
+--- a/package/base-files/files/lib/preinit/80_mount_root
++++ b/package/base-files/files/lib/preinit/80_mount_root
+@@ -41,7 +41,9 @@
+ 		cp /etc/passwd /etc/group /etc/shadow /tmp
+ 		cd /
+ 		[ -f /sysupgrade.tgz ] && tar xzf /sysupgrade.tgz
+-		[ -f /tmp/sysupgrade.tar ] && tar xf /tmp/sysupgrade.tar
++		if [ -f /tmp/sysupgrade.tar ]; then
++			tar xf /tmp/sysupgrade.tar || g5_stop "Archive extraction failed"
++		fi
+ 		missing_lines /tmp/passwd /etc/passwd >> /etc/passwd
+ 		missing_lines /tmp/group /etc/group >> /etc/group
+ 		missing_lines /tmp/shadow /etc/shadow >> /etc/shadow

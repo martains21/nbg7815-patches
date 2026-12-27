@@ -92,6 +92,7 @@ check_target() {
 		[ -r "$backing" ] || continue
 		[ "$(cat "$backing")" != "$dev" ] || fail "Destination backs a loop device"
 	done
+	[ "$mode" != early ] || return 0
 	[ -d /overlay/upper ] || fail "Expected a persistent overlay"
 	grep -q ' /overlay ' /proc/mounts || fail "Missing overlay mount"
 	uci -q show fstab >/dev/null || fail "Missing fstab"
@@ -106,6 +107,7 @@ check_empty() {
 	local file
 	for file in "$tmp"/* "$tmp"/.[!.]* "$tmp"/..?*; do
 		[ -e "$file" ] || [ -L "$file" ] || continue
+		[ "$file" = "$tmp/g5-data" ] && [ -d "$file" ] && [ ! -L "$file" ] && [ "$merged" = 1 ] && continue
 		[ "$file" = "$tmp/lost+found" ] && [ -d "$file" ] && [ ! -L "$file" ] ||
 			fail "Destination contains files"
 	done
@@ -114,10 +116,10 @@ check_empty() {
 # Preserve unrelated OEM files. Never adopt another installation's overlay.
 check_layout() {
 	local name
-	for name in etc sysupgrade.tgz .g5-stage .g5-retired .g5-owner upper work; do
+	for name in etc .g5-pending sysupgrade.tgz .g5-stage .g5-retired .g5-owner upper work; do
 		[ ! -L "$tmp/$name" ] || fail "Reserved symlink: $name"
 	done
-	for name in sysupgrade.tgz .g5-stage .g5-retired; do
+	for name in .g5-pending sysupgrade.tgz .g5-stage .g5-retired; do
 		[ ! -e "$tmp/$name" ] || fail "Conflicting file: $name"
 	done
 	if [ "$merged" = 0 ]; then
@@ -178,13 +180,44 @@ cleanup() {
 	rmdir "$tmp"
 }
 
+# Retire only the system directories. fstools creates their replacements.
+prepare_direct() {
+	printf 'nbg7815-v1 %s\n' "$uuid" > "$tmp/.g5-pending"
+	sync
+	if [ -d "$tmp/upper" ]; then
+		mkdir -m 700 "$tmp/.g5-retired"
+		mv "$tmp/upper" "$tmp/work" "$tmp/.g5-retired/"
+		cp "$tmp/.g5-pending" "$tmp/.g5-retired/ready"
+	fi
+	[ -f "$tmp/.g5-owner" ] || cp "$tmp/.g5-pending" "$tmp/.g5-owner"
+	sync
+	umount "$tmp"
+	mounted=0
+	mkdir -p /tmp/overlay/etc/config
+	cat > /tmp/overlay/etc/config/g5-new <<EOF
+config mount 'g5ext'
+	option uuid '$uuid'
+	option target '/overlay'
+	option fstype 'ext4'
+	option enabled '1'
+EOF
+	mv /tmp/overlay/etc/config/g5-new /tmp/overlay/etc/config/fstab
+	sync
+	echo "$G5_INSTALL" > /tmp/nbg7815-route
+}
+
 legacy=
 merged=0
-[ "$#" = 1 ] && [ "$1" = auto ] || fail "Expected auto"
-[ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || fail "First boot only"
+mode=${1:-}
+internal=/overlay
+case "$mode" in
+	early) internal=/tmp/overlay ;;
+	auto) [ -f /tmp/nbg7815-storage-firstboot ] || [ -f /overlay/.g5-resize ] || fail "First boot only" ;;
+	*) fail "Expected auto or early" ;;
+esac
 loop=
 while read -r source target filesystem options rest; do
-	[ "$target" = /overlay ] || continue
+	[ "$target" = "$internal" ] || continue
 	case "$source:$filesystem:$options" in
 		/dev/loop[0-9]*:ext4:rw,*|/dev/loop[0-9]*:f2fs:rw,*) loop=${source##*/} ;;
 	esac
@@ -195,6 +228,25 @@ case "$(cat "/sys/block/$loop/loop/backing_file")" in
 	*) fail "Unexpected overlay backing device" ;;
 esac
 detect_target
+if [ "$mode" = early ]; then
+	if [ "$merged" = 0 ] || [ -f /tmp/overlay/.g5-resize ]; then
+		echo factory > /tmp/nbg7815-route
+		exit 0
+	fi
+	case "${G5_INSTALL:-}" in
+		'')
+			[ -f /tmp/overlay/etc/config/fstab ] || [ -f /tmp/overlay/upper/etc/config/fstab ] || fail "Missing selector"
+			echo active > /tmp/nbg7815-route
+			exit 0 ;;
+		restore)
+			[ -s /tmp/sysupgrade.tar ] && tar tf /tmp/sysupgrade.tar >/dev/null || fail "Invalid archive" ;;
+		clean) [ ! -e /tmp/sysupgrade.tar ] || fail "Unexpected archive" ;;
+		*) fail "Unknown installation mode" ;;
+	esac
+	for entry in upper etc .fs_state; do
+		[ ! -e "/tmp/overlay/$entry" ] && [ ! -L "/tmp/overlay/$entry" ] || fail "Existing internal overlay"
+	done
+fi
 if [ -f /overlay/.g5-resize ]; then
 	[ "$merged" = 1 ] && [ "$(cat /overlay/.g5-resize)" = "$uuid" ] ||
 		fail "Interrupted GPT migration. Check disk before retrying"
@@ -227,6 +279,10 @@ fi
 mount -t ext4 -o nodev,nosuid,noexec "$dev" "$tmp"
 mounted=1
 check_layout
+if [ "$mode" = early ]; then
+	prepare_direct
+	exit 0
+fi
 prepare_overlay
 sync
 umount "$tmp"

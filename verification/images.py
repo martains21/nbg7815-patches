@@ -144,6 +144,13 @@ def verify(directory: Path, revision: str) -> None:
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
                     manual_bt="Bluetooth startup: manual" in report, bluez="bluez-daemon" in dependencies)
+        if "Direct Extroot: enabled" in report:
+            for path in ("lib/nbg7815-direct", "lib/preinit/79_nbg7815_guard", "lib/preinit/81_nbg7815_confirm"):
+                if path not in paths:
+                    raise ValueError(f"Missing direct Extroot helper: {path}")
+            library = subprocess.check_output(["unsquashfs", "-cat", squashfs, "lib/libfstools.so"])
+            if b"/lib/nbg7815-direct" not in library or b"G5_INSTALL" not in library:
+                raise ValueError("Missing direct Extroot patch in libfstools")
         if "nbg7815-pair" in dependencies and "usr/libexec/rpcd/nbg7815.pair" not in paths:
             raise ValueError("Missing BlueZ pairing agent")
         if ("usr/share/luci/menu.d/nbg7815.json" in paths and

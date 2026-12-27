@@ -7,13 +7,14 @@ report_lab() {
 			echo old >/etc/g5-old
 		fi
 		if grep -qw rotate /proc/cmdline; then
-			[ "$(cat /overlay/retired/upper/etc/g5-old)" = old ] || echo "LAB missing retired file"
-			mv /overlay/retired /overlay/previous-test
+			[ "$(cat /overlay/.g5-retired/upper/etc/g5-old)" = old ] || echo "LAB missing retired file"
+			mv /overlay/.g5-retired /overlay/previous-test
 		fi
 		if grep -qw reset /proc/cmdline; then
-			[ "$(cat /overlay/retired/upper/etc/g5-check)" = restored ] || echo "LAB missing retired file"
+			[ "$(cat /overlay/.g5-retired/upper/etc/g5-check)" = restored ] || echo "LAB missing retired file"
 		fi
 		[ ! -e /etc/g5-old ] || echo "LAB old upper visible"
+		if grep -qw clean /proc/cmdline; then touch /overlay/.g5-pending; fi
 		mount_root done
 		sync
 		echo "LAB done"

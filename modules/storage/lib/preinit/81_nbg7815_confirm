@@ -1,0 +1,1 @@
+[ "$INITRAMFS" = 1 ] || boot_hook_add preinit_main g5_confirm

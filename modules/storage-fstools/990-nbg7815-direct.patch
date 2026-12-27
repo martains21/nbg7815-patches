@@ -1,0 +1,41 @@
+--- a/libfstools/rootdisk.c
++++ b/libfstools/rootdisk.c
+@@ -292,6 +292,22 @@
+ 	v->type = BLOCKDEV;
+ 	v->blk = p->loop_name;
+ 
++	/* Remember what emmc.sh wrote before the internal filesystem is made. */
++	if (!access("/lib/nbg7815-direct", X_OK)) {
++		unsigned char header[4096];
++		int fd = open(v->blk, O_RDONLY);
++
++		unsetenv("G5_INSTALL");
++		if (fd >= 0) {
++			if (read(fd, header, sizeof(header)) == sizeof(header)) {
++				if (!memcmp(header, (unsigned char[4096]){0}, sizeof(header)))
++					setenv("G5_INSTALL", "clean", 1);
++				else if (volume_identify(v) == FS_TARGZ)
++					setenv("G5_INSTALL", "restore", 1);
++			}
++			close(fd);
++		}
++	}
+ 	return block_volume_format(v, p->offset, rootdev);
+ }
+ 
+--- a/libfstools/overlay.c
++++ b/libfstools/overlay.c
+@@ -460,6 +460,13 @@
+ 	 * Check for extroot config in overlay (rootfs_data) and if present then
+ 	 * prefer it over rootfs_data.
+ 	 */
++	/* Only the board helper may prepare a fresh Extroot selector here. */
++	if (!access("/lib/nbg7815-direct", X_OK) &&
++	    system("/lib/nbg7815-direct") != 0) {
++		ULOG_ERR("NBG7815: storage preparation failed\n");
++		umount(overlay_mp);
++		return -1;
++	}
+ 	if (!mount_extroot(overlay_mp)) {
+ 		ULOG_INFO("switched to extroot\n");
+ 		return 0;
