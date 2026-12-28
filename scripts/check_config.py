@@ -16,10 +16,15 @@ def check_config(root: Path) -> None:
     if not packages:
         raise SystemExit("NBG7815 has no device packages")
     config = set((root / ".config").read_text().splitlines())
-    missing = [name for name in packages if f"CONFIG_PACKAGE_{name}=y" not in config]
+    missing = []
+    for package in packages:
+        name = package.removeprefix("-")
+        included = f"CONFIG_PACKAGE_{name}=y" in config
+        if included == package.startswith("-"):
+            missing.append(package)
     missing.extend(option for option in settings() if option not in config)
     if missing:
-        raise SystemExit("Missing device packages: " + ", ".join(missing))
+        raise SystemExit("Unmet device package selections: " + ", ".join(missing))
     print("Device packages:", *packages)
 
 

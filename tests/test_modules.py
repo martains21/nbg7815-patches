@@ -49,10 +49,12 @@ class ModulesTest(unittest.TestCase):
                 subprocess.run([sys.executable, "scripts/modules.py", "apply", root], env=env, check=True)
                 selected = (root / "report").read_text().splitlines()[0].split()
                 self.assertEqual("ath212" in selected, mode == "default")
-                if mode == "stock":
-                    self.assertEqual((root / recipe).read_bytes(), upstream)
-                else:
-                    self.assertIn("WLAN.HK.2.12-01460-", (root / recipe).read_text())
+                self.assertEqual((root / recipe).read_bytes(), upstream)
+                custom = root / "package/ath11k-firmware-ipq8074-g5/Makefile"
+                self.assertEqual(custom.exists(), mode == "default")
+                profile = (root / PROFILE).read_text().split("define Device/zyxel_nbg7815")[1].split("endef")[0]
+                self.assertEqual("-ath11k-firmware-ipq8074" in profile.split(), mode == "default")
+                self.assertEqual("ath11k-firmware-ipq8074-g5" in profile.split(), mode == "default")
 
     def test_combinations(self) -> None:
         """Every selection must work without changing unrelated devices."""

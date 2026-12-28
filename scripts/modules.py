@@ -60,7 +60,7 @@ def module_files(name: str, *, country: str = "PA", controls: str = "", features
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
     destination = BASE_FILES
-    if name.startswith("nbg7815-"):
+    if (MODULES.parent / "package" / name).is_dir():
         destination = Path("package") / name
         directory = MODULES.parent / destination
     elif name == "storage-fstools":
@@ -135,7 +135,10 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
             parts.append(module_files("nbg7815-bluetooth-firmware"))
             parts.append(pskey_patch(MODULES.parent / "vendor/nbg7815"))
             continue
-        if name in ("idle800", "ath212"):
+        if name == "ath212":
+            parts.append(module_files("ath11k-firmware-ipq8074-g5"))
+            continue
+        if name == "idle800":
             parts.append((PATCHES / f"{name}.patch").read_text())
             continue
         if name == "steering_off":
@@ -183,6 +186,8 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
 def required_packages(modules: list[str]) -> list[str]:
     """Return unique OpenWrt dependencies for the selected board modules."""
     packages = []
+    if "ath212" in modules:
+        packages.extend(["-ath11k-firmware-ipq8074", "ath11k-firmware-ipq8074-g5"])
     if "ethernet_diag" in modules:
         packages.append("ethtool-full")
     if "adaptive" in modules:

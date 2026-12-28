@@ -1,5 +1,6 @@
 # Unreleased
 
+* Select IPQ8074 firmware 2.12 through a board-specific package without editing OpenWrt firmware recipes.
 * Read board features from a manifest and keep LuCI core files unchanged.
 * Package Bluetooth services and factory PSKEY files separately. Verify installed firmware bytes.
 * Consolidate test tools under tests and document backups in English.
