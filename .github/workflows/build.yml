@@ -178,15 +178,15 @@ jobs:
       - name: Verify the firmware using the same source revision
         if: steps.daily.outputs.cache-hit != 'true'
         run: python3 tests/firmware/images.py dist --revision "$GITHUB_SHA"
-      - name: Boot storage components from sysupgrade on ARM64
-        if: steps.daily.outputs.cache-hit != 'true' && matrix.storage && steps.release.outputs.version == '25.12.7'
+      - name: Check clean install from official OpenWrt and boot storage on ARM64
+        if: steps.daily.outputs.cache-hit != 'true'
         timeout-minutes: 30
         run: |
-          sudo apt-get install -y qemu-system-arm e2fsprogs
-          python3 -u tests/qemu/ci.py dist
+          sudo apt-get install -y qemu-system-arm e2fsprogs cpio
+          python3 -u tests/qemu/ci.py dist ${{ steps.release.outputs.version != '25.12.7' && '--writer-only' || '' }}
       - name: Report missing version-specific lab
         if: steps.daily.outputs.cache-hit != 'true' && matrix.storage && steps.release.outputs.version != '25.12.7'
-        run: echo "::warning::ARM64 boot tests skipped. Lab inputs are pinned to OpenWrt 25.12.7."
+        run: echo "::warning::Extended storage boot tests skipped. Lab inputs are pinned to OpenWrt 25.12.7."
       - uses: actions/upload-artifact@v4
         if: steps.daily.outputs.cache-hit != 'true'
         with:

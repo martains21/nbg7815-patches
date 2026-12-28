@@ -237,6 +237,24 @@ Save exported SPI partitions separately in the same RAM session. They may omit g
 
 Run `python3 -m unittest discover -s tests`, `python3 -m unittest discover -s tests/firmware` and `node tests/test_cooling_ui.js`. For extracted artifacts use `python3 tests/firmware/images.py dist --revision "$(git rev-parse HEAD)"`. The automated ARM64 lab uses `python3 tests/qemu/ci.py dist` with the auto-extroot artifact. QEMU checks emulated storage and boot scripts. It cannot verify physical GPIO, RF performance or the installed bootloader.
 
+## Clean installation from official OpenWrt
+
+Keep gzip FIT kernels and the factory 6 MiB kernel and 60 MiB rootfs limits.
+Both tested factory APPSBL compression dispatchers reject LZMA even though
+their name tables contain it.
+
+Run `python3 tests/qemu/stock.py "$lab" "$STOCK" --target "$IMAGE"` with
+the prepared inputs below. The lab uses the pinned official 25.12.7
+metadata check and eMMC upgrade scripts. It simulates board identity,
+bootconfig and virtio device names. It checks both slots on factory,
+merged and B disks, including the reset marker after SquashFS.
+It does not run LuCI, procd or the target Qualcomm kernel.
+
+The official writer leaves GPT and the beginning of p10 unchanged.
+A clean flash alone cannot convert factory GPT to B or clear an old
+p10 overlay. Do not mount that overlay as a fresh system without
+handling the clean-install marker. Legacy writers may format p10 instead.
+
 ## Comparing eMMC layouts
 
 The disk models in `tests/qemu/native.py` use MiB and 512-byte sectors.
