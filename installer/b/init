@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# PID 1 on the temporary SquashFS. Release the active slot before any writes.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+trap 'echo "Layout B installer stopped"; while :; do sleep 60; done' EXIT
+set -e
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o size=160m tmpfs /tmp
+cp -a /bin /sbin /lib /usr /etc /tmp/
+mkdir /tmp/old /tmp/dev /tmp/proc /tmp/sys /tmp/tmp
+awk '$5 == "/" { print $3 }' /proc/self/mountinfo >/tmp/rootdev
+mount -o move /proc /tmp/proc
+mount -o move /sys /tmp/sys
+cd /tmp
+pivot_root . old
+exec /bin/sh /etc/install

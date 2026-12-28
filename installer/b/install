@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Running from tmpfs. Do not retry failed writes automatically.
+trap 'echo "Layout B installation stopped"; while :; do sleep 60; done' EXIT
+set -e
+cd /
+umount /old
+[ "$(tr -d '\000' </sys/firmware/devicetree/base/model)" = "Zyxel NBG7815" ]
+[ "$(cat /sys/block/mmcblk0/device/type)" = MMC ]
+for path in /sys/block/mmcblk0 /sys/block/mmcblk0/mmcblk0p*; do
+	IFS=: read -r major minor < "$path/dev"
+	mknod "/dev/${path##*/}" b "$major" "$minor"
+done
+mknod /dev/null c 1 3
+mknod /dev/zero c 1 5
+mknod /dev/urandom c 1 9
+sha256sum -c /etc/manifest
+. /lib/g5-layout.sh
+disk=/dev/mmcblk0
+case "$(cat /rootdev)" in
+	"$(cat /sys/block/mmcblk0/mmcblk0p4/dev)") slot=/dev/mmcblk0p4 ;;
+	"$(cat /sys/block/mmcblk0/mmcblk0p8/dev)") slot=/dev/mmcblk0p8 ;;
+	*) exit 1 ;;
+esac
+# A preserved sysupgrade archive must never trigger a destructive clean install.
+used=$(hexdump -s 40 -n 4 -e '1/4 "%u"' "$slot")
+[ "$used" -gt 0 ] && [ "$used" -lt 62914560 ] || exit 1
+dd if="$slot" bs=4096 skip=$(( (used + 65535) / 65536 * 16 )) count=1 >/tmp/reset
+head -c 4096 /dev/zero | cmp - /tmp/reset
+sfdisk --verify "$disk"
+if g5_matches /etc/factory || g5_matches /etc/merged; then
+	sfdisk --dump "$disk" >/tmp/current
+	sed -e '/^\/dev\/mmcblk0p1 /s/name="rootfs_data"/name="backup"/' \
+		-e '/^\/dev\/mmcblk0p10 /{s/size= *[0-9]*/size= 7098301/;s/name="nbg"/name="rootfs_data"/;}' \
+		-e '/^\/dev\/mmcblk0p11 /d' /tmp/current >/tmp/plan
+	grep -q 'name="backup"' /tmp/plan
+	grep -q '^/dev/mmcblk0p10 .*name="rootfs_data"' /tmp/plan
+	sfdisk --no-act --wipe never --wipe-partitions never "$disk" </tmp/plan
+	sfdisk --wipe never --wipe-partitions never "$disk" </tmp/plan
+	sync
+	sfdisk --verify "$disk"
+fi
+g5_matches /etc/g5-partitions
+dd if=/dev/zero of=/dev/mmcblk0p10 bs=4096 count=1
+sync
+head -c 4096 /dev/mmcblk0p10 | cmp - /tmp/reset
+dd if=/etc/system.img of="$slot" bs=65536
+sync
+head -c "$(wc -c </etc/system.img)" "$slot" | cmp - /etc/system.img
+echo "Layout B installation verified"
+reboot -f

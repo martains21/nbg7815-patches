@@ -19,7 +19,7 @@ import run
 def fit(work: Path, output: Path, *, installer: bool) -> None:
     """Wrap the official kernel and the appropriate DTB with OpenWrt's FIT recipe."""
     its = work / "image.its"
-    dtb = work / ("original.dtb" if installer else "layout-c.dtb")
+    dtb = work / ("original.dtb" if installer else "system.dtb")
     args = ["sh", REPO / "openwrt/scripts/mkits.sh", "-A", "arm64", "-C", "gzip",
             "-a", "0x41000000", "-e", "0x41000000", "-v", "6.12.122",
             "-D", "zyxel_nbg7815", "-c", "config@nbg7815", "-o", its,
@@ -38,8 +38,8 @@ def fit(work: Path, output: Path, *, installer: bool) -> None:
             raise ValueError(f"FIT payload mismatch: {original.name}")
 
 
-def payload(work: Path, firmware: Path) -> None:
-    """Rebuild the two C-aware slot components for a private initial-install archive."""
+def payload(work: Path, firmware: Path, *, layout_b: bool = False) -> None:
+    """Rebuild the layout-specific slot components for a private initial-install archive."""
     run.checked(firmware, "3201f1ed05a6919838f58c6fec954d0c7be69bd6b94e64161d6c18cc747fa105")
     with tarfile.open(firmware) as tar:
         for name in ("kernel", "root"):
@@ -47,7 +47,7 @@ def payload(work: Path, firmware: Path) -> None:
     for i, filename in enumerate(("Image.gz", "original.dtb")):
         subprocess.run(["dumpimage", "-T", "flat_dt", "-p", str(i), "-o", work / filename,
                         work / "kernel"], check=True)
-    dtb = work / "layout-c.dtb"
+    dtb = work / "system.dtb"
     shutil.copyfile(work / "original.dtb", dtb)
     subprocess.run(["fdtput", "-t", "s", dtb, "/chosen", "bootargs-append",
                     " fstools_partname_fallback_scan=1"], check=True)
@@ -57,13 +57,26 @@ def payload(work: Path, firmware: Path) -> None:
     fit(work, work / "kernel", installer=False)
     tree = work / "squash"
     subprocess.run(["unsquashfs", "-no-progress", "-d", tree, work / "root"], check=True)
-    subprocess.run(["patch", "-p1", "-i", HERE / "platform.patch"], cwd=tree, check=True)
+    profile = HERE / "b" if layout_b else HERE
+    patch = (HERE / "platform.patch").read_text()
+    if layout_b:
+        # Slot addresses are identical by number. Only the data partition differs.
+        data = "EMMC_DATA_DEV=/dev/mmcblk0p1\n"
+        if patch.count(data) != 1:
+            raise ValueError("Unexpected eMMC data device in platform patch")
+        patch = patch.replace(data, "EMMC_DATA_DEV=/dev/mmcblk0p10\n")
+        patch = patch.replace("complete C partition layout", "complete B partition layout")
+    subprocess.run(["patch", "-p1"], input=patch, text=True, cwd=tree, check=True)
     shutil.copyfile(HERE / "layout.sh", tree / "lib/g5-layout.sh")
-    shutil.copyfile(HERE / "partitions", tree / "etc/g5-partitions")
+    shutil.copyfile(profile / "partitions", tree / "etc/g5-partitions")
     subprocess.run(["mksquashfs", tree, work / "root", "-comp", "xz", "-b", "256k",
                     "-noappend", "-no-xattrs", "-no-progress", "-processors", "2"], check=True)
     with (work / "root").open("ab") as stream:
         stream.write(bytes(-stream.tell() % 65536))
+    if layout_b:
+        if (work / "kernel").stat().st_size > 6 * 1024**2 or (work / "root").stat().st_size >= 60 * 1024**2:
+            raise ValueError("Factory slot capacity exceeded")
+        return
     if (work / "kernel").stat().st_size > 16 * 1024**2 or (work / "root").stat().st_size > 128 * 1024**2:
         raise ValueError("Slot capacity exceeded")
     with tarfile.open(work / "sysupgrade.tar", "w", format=tarfile.USTAR_FORMAT) as tar:
@@ -75,8 +88,8 @@ def payload(work: Path, firmware: Path) -> None:
             tar.add(work / name, folder.name + name)
 
 
-def ramdisk(work: Path, inputs: Path) -> None:
-    """Pack only a shell, disk utilities, upgrade libraries and the checked payload."""
+def tools(work: Path, inputs: Path) -> Path:
+    """Extract the pinned ARM64 shell and disk utilities for either installer."""
     archive = run.checked(inputs / (run.PREFIX + "targz-rootfs.tar.gz"),
                           "a9214c87714e1f7ba3aee316b4bf3d6a04ceb11cb3af27f88d2497cad12b26be")
     root = work / "ram"
@@ -89,6 +102,12 @@ def ramdisk(work: Path, inputs: Path) -> None:
     for path in ("etc", "dev", "tmp", "sys", "proc", "usr/sbin"):
         (root / path).mkdir(parents=True, exist_ok=True)
     disk.install_tools(inputs, root, filesystem_tools=False)
+    return root
+
+
+def ramdisk(work: Path, inputs: Path) -> None:
+    """Pack the layout C installer and its checked payload."""
+    root = tools(work, inputs)
     shutil.copyfile(REPO / "openwrt/package/base-files/files/lib/upgrade/emmc.sh",
                     root / "lib/upgrade/emmc.sh")
     for name in ("init", "write.sh", "factory"):
