@@ -40,6 +40,14 @@ def prepare(work: Path, image: Path) -> bytes:
             start = script.index('[ "$(tr')
             end = script.index('for path in', start)
             script = script[:start] + '[ "$(cat /sys/block/vda/serial)" = g5-native ]\n' + script[end:]
+            for marker, phase in (("g5_matches /etc/g5-partitions", "gpt"),
+                                  ('dd if=/etc/system.img of="$slot"', "reset")):
+                if script.count(marker) != 1:
+                    raise ValueError(f"Unknown {phase} boundary")
+                stop = (f'if grep -qw lab_stop={phase} /proc/cmdline; then\n'
+                        f'    echo "LAB stopped after {phase}"\n'
+                        '    /bin/busybox poweroff -f\nfi\n')
+                script = script.replace(marker, stop + marker)
         path.write_text(script)
     pack(root, work / "rom")
     return (root / "etc/system.img").read_bytes()
@@ -74,6 +82,13 @@ def exercise(kernel: Path, work: Path, payload: bytes, variant: str, slot: int,
         header = stream.read(34 * 512)
     before = disk.digest_range(image, 0, 307242)
     other = disk.digest_range(image, opposite.start, opposite.start + opposite.size)
+    if variant == "factory" and slot == 4 and not saved and not factory_disk:
+        # Interrupt only after synced writes, never claim to simulate torn sectors.
+        for phase in ("gpt", "reset"):
+            log = native.boot(kernel, work, "/dev/vda4", f"lab_stop={phase}")
+            if f"LAB stopped after {phase}" not in log or "installation verified" in log:
+                raise RuntimeError(log[-1850:])
+            print("Interrupted after", phase, flush=True)
     log = native.boot(kernel, work, f"/dev/vda{slot}", "")
     if saved or variant == "unknown":
         if "Layout B installation stopped" not in log or disk.digest_range(image, 0, 307242) != before:
@@ -123,13 +138,21 @@ def boot_system(inputs: Path, kernel: Path, payload: bytes) -> None:
         pack(root, work / "rom")
         parts = native.layout("B")
         native.create_disk(work, parts)
-        for slot, expected in ((4, "first"), (4, "restart"), (8, "restart")):
+        extra = work / "extra"
+        extra.mkdir()
+        (extra / "rom").touch()
+        native.create_disk(extra, native.layout("B"))
+        before = disk.digest_range(extra / "test.img", 307234, 307362)
+        for slot, expected, usb in ((4, "first", False), (4, "restart", True), (8, "restart", True)):
             log = native.boot(kernel, work, f"PARTUUID={parts[slot - 1].guid}",
-                              "fstools_partname_fallback_scan=1")
-            if ("/dev/vda10 /overlay f2fs rw," not in log or f"NATIVE {expected}" not in log
+                              "fstools_partname_fallback_scan=1", extra_disk=usb)
+            data = "vdb10" if usb else "vda10"
+            if (f"/dev/{data} /overlay f2fs rw," not in log or f"NATIVE {expected}" not in log
                     or "NATIVE done" not in log):
                 raise RuntimeError(log[-1700:])
-            print("B", slot, expected, "F2FS p10 OK", flush=True)
+            print("B", slot, expected, data, "F2FS OK", flush=True)
+        if disk.digest_range(extra / "test.img", 307234, 307362) != before:
+            raise RuntimeError("Unexpected write to the extra disk")
 
 
 if __name__ == "__main__":

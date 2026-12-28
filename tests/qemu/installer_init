@@ -15,7 +15,7 @@ trap 'sync; poweroff -f' EXIT
 set -e
 [ "$(cat /sys/block/vda/serial)" = g5-install ]
 case "$(cat /proc/cmdline)" in
-	*" lab=stock-"*)
+	*" lab=stock-"*|*" lab=pair-"*)
 		. /lib/upgrade/common.sh
 		. /lib/upgrade/emmc.sh
 		;;
@@ -36,6 +36,30 @@ flash() {
 }
 UPGRADE_BACKUP=
 case "$(cat /proc/cmdline)" in
+	*" lab=pair-"*)
+		mkdir -p /tmp/sysinfo
+		board_name >/tmp/sysinfo/board_name
+		if /sbin/sysupgrade -n --test /tmp/rejected.bin; then exit 1; fi
+		case "$(cat /proc/cmdline)" in
+			*" lab=pair-stock")
+				/sbin/sysupgrade --test /tmp/install.bin
+				/sbin/sysupgrade -n --test /tmp/install.bin
+				;;
+			*" lab=pair-"*)
+				if /sbin/sysupgrade -n --test /tmp/install.bin; then exit 1; fi
+				/sbin/sysupgrade --test /tmp/upgrade.bin
+				/sbin/sysupgrade -n --test /tmp/upgrade.bin
+				mv /tmp/upgrade.bin /sysupgrade.tar
+				case "$(cat /proc/cmdline)" in
+					*" lab=pair-restore") UPGRADE_BACKUP=/settings.tgz; flash '\001' ;;
+					*" lab=pair-clean") flash '\000' ;;
+					*) exit 1 ;;
+				esac
+				;;
+		esac
+		echo "INSTALL done"
+		exit 0
+		;;
 	*" lab=stock-"*)
 		mkdir -p /tmp/sysinfo
 		board_name >/tmp/sysinfo/board_name

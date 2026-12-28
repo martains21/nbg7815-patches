@@ -277,12 +277,13 @@ inside the old SquashFS images.
 
 ## Layout B installer experiment
 
-**Lab only. Do not flash hardware.** This is a destructive one-time installer,
-built from the official 25.12.7 baseline without board add-ons. It discards
+**Lab only. Do not flash hardware.** The one-time installer discards
 p10 and p11 data. No rollback or power-loss recovery is provided.
 The original slot may already have been overwritten when the installer
 rejects an unsupported disk or saved settings. Recovery may require UART.
-Disconnect external storage because the PARTUUID fallback scans all disks.
+For PARTUUID boots the B profile resolves the mounted root device through
+sysfs and limits the partition search to that disk. The lab tests a second
+disk with an identically named partition that enumerates first.
 
 [Rockchip](https://github.com/openwrt/openwrt/blob/v25.12.7/target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh)
 and [MT7623](https://github.com/openwrt/openwrt/blob/v25.12.7/target/linux/mediatek/mt7623/base-files/lib/upgrade/platform.sh)
@@ -299,21 +300,37 @@ the GPT write. The installer resets p10, replaces its own rootfs with
 the embedded system, verifies the write and reboots. Standard fstools
 initializes p10. The other firmware slot is not converted.
 
-Use the Linux dependencies, STOCK and prepared lab described below plus
-OpenWrt fwtool. The output is incomplete until the metadata is appended.
-The 25.12.7 LuCI upload check runs before the user can clear Keep settings.
-The test requires both that check and the clean check to pass without force.
+### Build and test both B images
+
+Use a fresh checkout for the source build. The separate Layout B lab workflow
+builds the selected board modules on OpenWrt 25.12.7 with legacy Extroot
+disabled. It does not publish either image. The B system uses OpenWrt
+compatibility version 2.0. Its upgrade script also checks GPT and rejects
+the installer or a stock image before switching to RAM.
+
+Use the Linux dependencies and STOCK download below. The installer uses
+version 1.0 because LuCI runs the stock image check before the user can
+clear Keep settings. Both checks must pass without force. The installer
+is incomplete until fwtool appends the metadata.
 
 ```sh
-python3 installer/build_b.py "$lab" "$STOCK" "$lab/b.bin"
-fwtool -I "$lab/b.json" "$lab/b.bin"
-python3 tests/qemu/stock.py "$lab" "$STOCK" --target "$lab/b.bin"
-python3 tests/qemu/layout_b.py "$lab" "$lab/b.bin"
+make layout-b
+lab=$(mktemp -d)
+PYTHONPATH=tests/qemu python3 -c 'from pathlib import Path; import ci, sys; ci.prepare(Path(sys.argv[1]), writer=True)' "$lab"
+export PATH="$PWD/openwrt/staging_dir/host/bin:$PATH"
+python3 installer/build_b.py "$lab" openwrt/bin/targets/qualcommax/ipq807x/*zyxel_nbg7815-squashfs-sysupgrade.bin "$lab/pair"
+fwtool -I "$lab/pair/b-install-ERASE.json" "$lab/pair/b-install-ERASE.bin"
+python3 tests/qemu/stock.py "$lab" "$STOCK" --target "$lab/pair/b-install-ERASE.bin"
+python3 tests/qemu/pair.py "$lab" "$STOCK" "$lab/pair"
+python3 tests/qemu/layout_b.py "$lab" "$lab/pair/b-install-ERASE.bin"
 ```
 
-The installer test substitutes virtio and the board identity. The separate
-installed-system test replaces Qualcomm kernel modules with ARM virt modules
-and adds a preinit probe. Neither test runs the physical bootloader or LuCI.
+The installer test substitutes virtio and the board identity. It interrupts
+the guest after synced GPT and p10 writes. This does not cover a torn GPT
+or interrupted rootfs replacement. The installed-system test replaces
+Qualcomm kernel modules with ARM virt modules and adds a preinit probe.
+The upgrade test simulates bootconfig and the UCI compatibility setting.
+None of these tests runs the physical bootloader or LuCI.
 
 ## NBG7815 layout C experiment
 

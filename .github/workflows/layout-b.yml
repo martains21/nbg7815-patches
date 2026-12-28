@@ -1,0 +1,37 @@
+name: Layout B lab
+on:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/layout-b.yml'
+      - 'installer/**'
+      - 'tests/qemu/layout_b.py'
+      - 'tests/qemu/pair.py'
+permissions:
+  contents: read
+jobs:
+  layout-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build and ARM64 test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler fdisk squashfs-tools build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget swig libelf-dev libgmp-dev libmpc-dev libfuse-dev qemu-system-arm e2fsprogs cpio
+      - name: Build the project with the layout B profile
+        run: make layout-b
+      - name: Check both images on disposable ARM64 disks
+        run: |
+          lab="$RUNNER_TEMP/layout-b"
+          mkdir "$lab"
+          PYTHONPATH=tests/qemu python3 -c 'from pathlib import Path; import ci, sys; ci.prepare(Path(sys.argv[1]), writer=True)' "$lab"
+          stock="$lab/openwrt-25.12.7-qualcommax-ipq807x-zyxel_nbg7815-squashfs-sysupgrade.bin"
+          export PATH="$PWD/openwrt/staging_dir/host/bin:$PATH"
+          python3 installer/build_b.py "$lab" openwrt/bin/targets/qualcommax/ipq807x/*zyxel_nbg7815-squashfs-sysupgrade.bin "$lab/pair"
+          fwtool -I "$lab/pair/b-install-ERASE.json" "$lab/pair/b-install-ERASE.bin"
+          python3 -u tests/qemu/stock.py "$lab" "$stock" --target "$lab/pair/b-install-ERASE.bin"
+          python3 -u tests/qemu/pair.py "$lab" "$stock" "$lab/pair"
+          python3 -u tests/qemu/layout_b.py "$lab" "$lab/pair/b-install-ERASE.bin"
