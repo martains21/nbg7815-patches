@@ -1,6 +1,7 @@
 """Check or apply the selected board changes together, including device packages."""
 
 import argparse
+import hashlib
 import os
 from difflib import unified_diff
 from pathlib import Path
@@ -14,6 +15,28 @@ OPT_IN = ("open_wifi", "extended_storage", "pwm", "softflow")
 DEFAULT_ON = ("cpufreq", "ethernet_diag", "idle800", "ath212")
 PROFILES = ("balanced", "silent", "performance")
 PROFILE = "target/linux/qualcommax/image/ipq807x.mk"
+
+
+# SHA-256 of both matching NBG7815 factory slots.
+STOCK_PSR = (
+    ("csr8x11-a12-bt4.2-patch.psr", "7c97d916ea70f61009d717901dadccf7c5af41cd584a9d1e8d03c0336175f985"),
+    ("csr8x11-coex.psr", "18cba50f8b80999aca05dae916696a13bed244a8b3acd74bf67ee232e44b22f9"),
+)
+
+
+def pskey_patch(source: Path) -> str:
+    """Stage both exact factory files in the local firmware package or reject the pair."""
+    parts = []
+    for name, digest in STOCK_PSR:
+        path = source / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"PSKEY requires a regular file at {path}")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"Unexpected NBG7815 PSR checksum for {name}")
+        target = f"package/nbg7815-bluetooth-firmware/files/{name}"
+        parts.extend(unified_diff([], data.decode("ascii").splitlines(True), "/dev/null", "b/" + target))
+    return "".join(parts)
 
 
 def package_patch(root: Path, packages: list[str]) -> str:
@@ -36,13 +59,16 @@ def package_patch(root: Path, packages: list[str]) -> str:
 def module_files(name: str, *, country: str = "PA", controls: str = "", features: tuple[str, ...] = ()) -> str:
     """Encode new base-files in the same patch transaction as the device profile."""
     directory = MODULES / name
+    destination = BASE_FILES
+    if name.startswith("nbg7815-"):
+        destination = Path("package") / name
+        directory = MODULES.parent / destination
+    elif name == "storage-fstools":
+        destination = Path("package/system/fstools/patches")
     parts = []
     for path in sorted(directory.rglob("*")):
         if not path.is_file():
             continue
-        destination = Path("package/nbg7815-pair") if name == "pair-agent" else BASE_FILES
-        if name == "storage-fstools":
-            destination = Path("package/system/fstools/patches")
         target = destination / path.relative_to(directory)
         mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
@@ -99,11 +125,16 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
     if modes.intersection(("steering", "steering_off")) or "softflow" in modules:
         parts.append(module_files("netseed"))
     if "bluetooth" in modules and "luci" in modules:
-        parts.append(module_files("pair-agent"))
+        parts.append(module_files("nbg7815-pair"))
     controls = control_files(modules, profile)
     if controls:
         parts.append(controls)
     for name in modules:
+        if name == "bluetooth":
+            parts.append(module_files("nbg7815-bluetooth"))
+            parts.append(module_files("nbg7815-bluetooth-firmware"))
+            parts.append(pskey_patch(MODULES.parent / "vendor/nbg7815"))
+            continue
         if name in ("idle800", "ath212"):
             parts.append((PATCHES / f"{name}.patch").read_text())
             continue
@@ -132,6 +163,9 @@ def apply_modules(root: Path, modules: list[str], check: bool, country: str = "P
         parts.append(package_patch(root, packages))
     pending = [part for part in parts if part]
     args = ["git", "apply"]
+    if "bluetooth" in modules:
+        # Preserve whitespace in the hash-verified factory files.
+        args.append("--whitespace=nowarn")
     if pending and subprocess.run(args + ["--check"], cwd=root, input="\n".join(pending),
                                   text=True, capture_output=True).returncode:
         # Only skip complete patches whose reverse matches this source tree.
@@ -163,7 +197,7 @@ def required_packages(modules: list[str]) -> list[str]:
     if "bluetooth" in modules:
         if "luci" in modules:
             packages.append("nbg7815-pair")
-        packages.extend(["bluez-utils", "bluez-daemon", "squashfs-tools-unsquashfs", "ucode-mod-fs"])
+        packages.append("nbg7815-bluetooth")
     if "wifi160" in modules or "diagnostics" in modules:
         packages.extend(["ucode-mod-fs", "ucode-mod-digest"])
     return sorted(set(packages))

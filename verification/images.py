@@ -144,7 +144,7 @@ def verify(directory: Path, revision: str) -> None:
         listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
-                    manual_bt="Bluetooth startup: manual" in report, bluez="bluez-daemon" in dependencies)
+                    manual_bt="Bluetooth startup: manual" in report, bluez="nbg7815-bluetooth" in dependencies or "bluez-daemon" in dependencies)
         if "extended_storage" in modules and "rsync" not in dependencies:
             if "etc/init.d/nbg7815-storage" in paths or "Direct Extroot: enabled" not in report:
                 raise ValueError("Unexpected storage startup mode")
@@ -174,6 +174,11 @@ def verify(directory: Path, revision: str) -> None:
                 path = "etc/bluetooth/" + name
                 if (path in paths) != ("bluetooth" in modules):
                     raise ValueError(f"Unexpected Bluetooth payload configuration: {path}")
+                if path in paths:
+                    installed = subprocess.check_output(["unsquashfs", "-cat", squashfs, path])
+                    source = Path(__file__).resolve().parents[1] / "vendor/nbg7815" / name
+                    if installed != source.read_bytes():
+                        raise ValueError(f"Modified Bluetooth firmware: {name}")
         print(f"{directory.name} OK | kernel {kernel.size} bytes | root {root.size} bytes | "
               f"remaining {(60 * MIB - root.size) / MIB:.2f} MiB in rootfs slot")
 

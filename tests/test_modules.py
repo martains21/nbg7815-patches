@@ -76,12 +76,13 @@ class ModulesTest(unittest.TestCase):
                     self.assertEqual((root / BASE_FILES / "sbin/fanctld").exists(), "fan" in modules)
                     self.assertEqual("kmod-leds-lp5569" in profile, "led" in modules)
 
-                    self.assertEqual("bluez-utils" in profile, "bluetooth" in modules)
+                    self.assertEqual("nbg7815-bluetooth" in profile, "bluetooth" in modules)
                     agent = "bluetooth" in modules and "luci" in modules
                     self.assertEqual("nbg7815-pair" in profile, agent)
                     self.assertEqual((root / "package/nbg7815-pair/src/agent.c").is_file(), agent)
-                    self.assertEqual("bluez-daemon" in profile, "bluetooth" in modules)
-                    self.assertEqual((root / BASE_FILES / "usr/libexec/nbg7815-bt").exists(), "bluetooth" in modules)
+                    self.assertEqual((root / "package/nbg7815-bluetooth-firmware/Makefile").exists(), "bluetooth" in modules)
+                    bt = root / "package/nbg7815-bluetooth/files"
+                    self.assertEqual((bt / "usr/libexec/nbg7815-bt").exists(), "bluetooth" in modules)
                     self.assertEqual("ucode-mod-digest" in profile, "wifi160" in modules or "diagnostics" in modules)
                     base = root / BASE_FILES
                     controls = base / "etc/config/nbg7815"
@@ -113,7 +114,7 @@ class ModulesTest(unittest.TestCase):
                     diag = root / BASE_FILES / "usr/bin/nbg7815-diag"
                     self.assertEqual(diag.is_file(), "diagnostics" in modules)
                     for feature, service in (("wifi160", "wifi"), ("bluetooth", "bluetooth")):
-                        init = root / BASE_FILES / f"etc/init.d/nbg7815-{service}"
+                        init = (bt if feature == "bluetooth" else base) / f"etc/init.d/nbg7815-{service}"
                         self.assertEqual(init.exists(), feature in modules)
                         if init.exists():
                             self.assertTrue(init.stat().st_mode & 0o111)

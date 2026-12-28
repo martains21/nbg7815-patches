@@ -14,7 +14,7 @@ class BluetoothTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.helper = self.root / "bt"
-        source = Path("modules/bluetooth/usr/libexec/nbg7815-bt").read_text()
+        source = Path("package/nbg7815-bluetooth/files/usr/libexec/nbg7815-bt").read_text()
         source = source.replace("/var/run/nbg7815-bt", "./state").replace("/sys/class/bluetooth/hci0", "./adapter")
         source = source.replace("/etc/init.d/nbg7815-bluetooth", "./service")
         source = source.replace("/usr/libexec/rpcd/nbg7815.pair", "./ctl")
