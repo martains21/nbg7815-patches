@@ -7,10 +7,28 @@ import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
-from images import FIT, MIB, check_files, check_size, verify
+from images import FIT, MIB, check_files, check_size, image_paths, verify
 
 
 class ImageTest(unittest.TestCase):
+    def test_board_permissions(self) -> None:
+        """A missing execute bit must fail even when the expected file exists."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            helper = root / "files/usr/bin/nbg7815-bt-pskey"
+            helper.parent.mkdir(parents=True)
+            helper.touch()
+            for mode in (0o644, 0o755):
+                helper.chmod(mode)
+                image = root / str(mode)
+                subprocess.run(["mksquashfs", root / "files", image, "-no-xattrs"],
+                               check=True, stdout=subprocess.DEVNULL)
+                if mode == 0o644:
+                    with self.assertRaisesRegex(ValueError, "nbg7815-bt-pskey"):
+                        image_paths(image)
+                else:
+                    self.assertIn("usr/bin/nbg7815-bt-pskey", image_paths(image))
+
     def test_sizes(self) -> None:
         """Reject overflow and unaligned images at the physical boundaries."""
         check_size(6 * MIB, 59 * MIB)
@@ -30,7 +48,8 @@ class ImageTest(unittest.TestCase):
     def test_bluetooth_management(self) -> None:
         """Reject an incomplete BlueZ management stack."""
         paths = {"etc/init.d/nbg7815-bluetooth", "usr/bin/bluetoothctl",
-                 "usr/bin/bluetoothd", "usr/libexec/nbg7815-bt"}
+                 "usr/bin/bluetoothd", "usr/bin/hciattach", "usr/bin/nbg7815-bt-pskey",
+                 "usr/libexec/nbg7815-bt"}
         check_files(paths, {"bluetooth"}, False, bluez=True)
         for path in paths:
             with self.assertRaises(ValueError):
@@ -77,6 +96,8 @@ class ImageTest(unittest.TestCase):
                 directory.mkdir()
                 source = root / "files"
                 source.mkdir()
+                (source / "etc").mkdir()
+                (source / "etc/openwrt_release").touch()
                 if storage:
                     for name in ("lib/nbg7815-direct", "lib/nbg7815-merge.sh",
                                  "lib/preinit/79_nbg7815_guard", "lib/preinit/81_nbg7815_confirm",
@@ -84,12 +105,12 @@ class ImageTest(unittest.TestCase):
                                  "sbin/block", "usr/sbin/blkid", "usr/sbin/e2fsck",
                                  "usr/sbin/sfdisk", "usr/sbin/tune2fs", "usr/sbin/resize2fs"):
                         (source / name).parent.mkdir(parents=True, exist_ok=True)
-                        (source / name).touch()
+                        (source / name).touch(mode=0o755)
                     (source / "lib/libfstools.so").write_bytes(b"G5_INSTALL G5_LOOP /lib/nbg7815-direct")
                     (source / "etc/init.d").mkdir(parents=True)
                     (source / "etc/rc.d").mkdir()
                     for priority, name in (("95", "done"), ("99", "nbg7815-finalize")):
-                        (source / "etc/init.d" / name).touch()
+                        (source / "etc/init.d" / name).touch(mode=0o755)
                         (source / f"etc/rc.d/S{priority}{name}").symlink_to(f"../init.d/{name}")
                 image = root / "root"
                 subprocess.run(["mksquashfs", source, image, "-comp", "xz", "-noappend"],

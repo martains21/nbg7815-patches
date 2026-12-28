@@ -40,6 +40,27 @@ def check_size(kernel: int, root: int) -> None:
         raise ValueError(f"Invalid root size {root} for the 60 MiB slot and 64 KiB alignment")
 
 
+def image_paths(squashfs: Path) -> set[str]:
+    """List SquashFS paths and reject board commands without owner execute permission."""
+    listing = subprocess.check_output(["unsquashfs", "-lln", squashfs], text=True)
+    paths = set()
+    for line in listing.splitlines():
+        metadata, separator, entry = line.partition(" squashfs-root/")
+        if not separator:
+            continue
+        path = entry.split(" -> ", 1)[0] if metadata.startswith("l") else entry
+        paths.add(path)
+        if path.startswith(("etc/init.d/nbg7815", "usr/bin/nbg7815", "usr/sbin/nbg7815",
+                            "usr/libexec/nbg7815", "usr/libexec/rpcd/nbg7815.",
+                            "usr/libexec/platform/nbg7815", "etc/init.d/fanctld",
+                            "bin/fanctl", "sbin/fanctld", "lib/nbg7815-direct")):
+            if not metadata.startswith("-") or metadata[3] != "x":
+                raise ValueError(f"Expected executable board command: {path}")
+    if not paths:
+        raise ValueError("Empty or unrecognized SquashFS listing")
+    return paths
+
+
 def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bool = False,
                 manual_bt: bool = True, bluez: bool = False) -> None:
     """Match the selected modules and startup links to the actual SquashFS listing."""
@@ -56,7 +77,8 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     controls = bool(modules.intersection(("led", "fan", "cpufreq")))
     controls |= bluez and "luci" in modules
     if bluez:
-        for path in ("usr/bin/bluetoothctl", "usr/bin/bluetoothd", "usr/libexec/nbg7815-bt"):
+        for path in ("usr/bin/bluetoothctl", "usr/bin/bluetoothd", "usr/bin/hciattach",
+                     "usr/bin/nbg7815-bt-pskey", "usr/libexec/nbg7815-bt"):
             expect(path, True)
     storage = "extended_storage" in modules
     daemon = "fan" in modules and "pwm" not in modules and not legacy_gpio
@@ -70,6 +92,7 @@ def check_files(paths: set[str], modules: set[str], merge: bool, legacy_gpio: bo
     service("nbg7815-finalize", "99", storage)
     if storage:
         service("done", "95", True)
+    expect("usr/bin/nbg7815-wifi-layout", "wifi160" in modules)
     service("nbg7815-wifi", "09", "wifi160" in modules)
     expect("etc/init.d/nbg7815-bluetooth", "bluetooth" in modules)
     if not manual_bt:
@@ -141,8 +164,7 @@ def verify(directory: Path, revision: str) -> None:
             raise ValueError("Missing kernel FIT")
         squashfs = Path(temp) / "root"
         squashfs.write_bytes(archive.extractfile(root).read())
-        listing = subprocess.check_output(["unsquashfs", "-l", squashfs], text=True)
-        paths = {line.removeprefix("squashfs-root/") for line in listing.splitlines()}
+        paths = image_paths(squashfs)
         check_files(paths, modules, "sfdisk" in dependencies, "kmod-hwmon-gpiofan" in dependencies,
                     manual_bt="Bluetooth startup: manual" in report, bluez="nbg7815-bluetooth" in dependencies or "bluez-daemon" in dependencies)
         if "extended_storage" in modules and "rsync" not in dependencies:
