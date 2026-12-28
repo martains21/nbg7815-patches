@@ -227,20 +227,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check", "apply"])
     parser.add_argument("root", type=Path)
-    for name in SWITCHES:
-        parser.add_argument(f"--{name}", choices=["true", "false"], default="true")
-    parser.add_argument("--wifi", choices=["160", "80", "stock"], default="160")
+    for name in (*SWITCHES, *OPT_IN, *DEFAULT_ON):
+        variable = "LUCI_CONTROLS" if name == "luci" else name.upper()
+        default = "false" if name in OPT_IN else "true"
+        parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
+                            default=os.getenv(variable, default))
+    parser.add_argument("--wifi", choices=["160", "80", "stock"], default=os.getenv("WIFI", "160"))
     parser.add_argument("--steering", default=os.getenv("STEERING", "auto"))
     parser.add_argument("--adaptive", default=os.getenv("ADAPTIVE"))
-    for name in DEFAULT_ON:
-        parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
-                            default=os.getenv(name.upper(), "true"))
-    for name in OPT_IN:
-        parser.add_argument("--" + name.replace("_", "-"), choices=["true", "false"],
-                            default=os.getenv(name.upper(), "false"))
     parser.add_argument("--country", default=os.getenv("COUNTRY", "PA"))
     parser.add_argument("--fan-profile", choices=PROFILES, default=os.getenv("FAN_PROFILE", "balanced"))
     options = parser.parse_args()
+    # argparse does not validate choices supplied by environment defaults.
+    if options.wifi not in ("160", "80", "stock"):
+        parser.error("WIFI must be 160, 80 or stock")
     selected = []
     for name in (*SWITCHES, *OPT_IN, *DEFAULT_ON):
         value = getattr(options, name)

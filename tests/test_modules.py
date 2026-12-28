@@ -6,11 +6,11 @@ import json
 import os
 import shutil
 import subprocess
-import sys
+import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.modules import BASE_FILES, PROFILE, SWITCHES, apply_modules
+from scripts.modules import BASE_FILES, DEFAULT_ON, OPT_IN, PROFILE, SWITCHES, apply_modules
 
 GENERATOR = "package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 DTS = "target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts"
@@ -28,12 +28,32 @@ class ModulesTest(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(Path("openwrt") / name, dest)
 
+    def test_build_defaults(self) -> None:
+        """Compare actual make selections with the manual workflow on clean trees."""
+        workflow = Path(".github/workflows/build.yml").read_text()
+        inputs = workflow.split("    inputs:\n", 1)[1].split("permissions:", 1)[0]
+        defaults = {}
+        for name, block in re.findall(r"^      (\w+):\n((?:        .*\n)+)", inputs, re.M):
+            value = re.search(r"^        default: (.+)$", block, re.M)
+            if value:
+                defaults[name.upper()] = value[1].strip("'")
+        switches = {name.upper() for name in (*SWITCHES, *DEFAULT_ON, *OPT_IN)}
+        switches.remove("LUCI")
+        self.assertEqual(set(defaults), switches | {"LUCI_CONTROLS", "WIFI", "FAN_PROFILE",
+                                                     "STEERING", "ADAPTIVE", "COUNTRY", "VERSION"})
+        reports = []
+        for mode, options in (("local", {}), ("actions", defaults)):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                root = Path(tmp) / "openwrt"
+                shutil.copytree(self.root, root)
+                report = root / "report"
+                env = {"PATH": os.environ["PATH"], "G5_REPORT": str(report), **options}
+                subprocess.run(["make", "apply", f"OPENWRT_DIR={root}"], env=env, check=True)
+                reports.append(report.read_text())
+        self.assertEqual(reports[0], reports[1])
+
     def test_wifi_firmware_default_and_opt_out(self) -> None:
-        """Check both build defaults and the stock recipe after an explicit opt-out."""
-        build = Path(".github/workflows/build.yml").read_text()
-        option = build.split("      ath212:", 1)[1].split("      idle800:", 1)[0]
-        self.assertIn("default: true", option)
-        self.assertIn("github.event_name != 'workflow_dispatch' || inputs.ath212", build)
+        """Check the Makefile override and preserve the upstream firmware recipe."""
         recipe = Path("package/firmware/ath11k-firmware/Makefile")
         upstream = (Path("openwrt") / recipe).read_bytes()
         for mode in ("default", "stock"):
@@ -42,11 +62,11 @@ class ModulesTest(unittest.TestCase):
                 shutil.copytree(self.root, root)
                 (root / recipe).parent.mkdir(parents=True)
                 (root / recipe).write_bytes(upstream)
-                env = dict(os.environ, G5_REPORT=str(root / "report"))
-                env.pop("ATH212", None)
+                env = {"PATH": os.environ["PATH"], "G5_REPORT": str(root / "report")}
+                command = ["make", "apply", f"OPENWRT_DIR={root}"]
                 if mode == "stock":
-                    env["ATH212"] = "false"
-                subprocess.run([sys.executable, "scripts/modules.py", "apply", root], env=env, check=True)
+                    command.append("ATH212=false")
+                subprocess.run(command, env=env, check=True)
                 selected = (root / "report").read_text().splitlines()[0].split()
                 self.assertEqual("ath212" in selected, mode == "default")
                 self.assertEqual((root / recipe).read_bytes(), upstream)

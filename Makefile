@@ -5,19 +5,10 @@ TARGET := openwrt/bin/targets/qualcommax/ipq807x
 DEVICE := zyxel_nbg7815
 
 OPENWRT_DIR ?= openwrt
-LED ?= true
-FAN ?= true
-THERMAL ?= true
-BLUETOOTH ?= true
-export BLUETOOTH
-DIAGNOSTICS ?= true
-WIFI ?= 160
-LUCI_CONTROLS ?= true
 
 .PHONY: baseline build check apply compile
 check apply:
-	python3 scripts/modules.py $@ "$(OPENWRT_DIR)" --led "$(LED)" --fan "$(FAN)" --thermal "$(THERMAL)" \
-		--bluetooth "$(BLUETOOTH)" --wifi "$(WIFI)" --diagnostics "$(DIAGNOSTICS)" --luci "$(LUCI_CONTROLS)"
+	python3 scripts/modules.py $@ "$(OPENWRT_DIR)"
 
 baseline build:
 	python3 scripts/checkout.py

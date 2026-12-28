@@ -23,10 +23,6 @@ class TuningTest(unittest.TestCase):
     def test_idle_default(self) -> None:
         """Both default configurations enable the OPP independently of PWM."""
         self.assertIn("idle800", DEFAULT_ON)
-        build = Path(".github/workflows/build.yml").read_text()
-        option = build.split("      idle800:", 1)[1].split("      diagnostics:", 1)[0]
-        self.assertIn("default: true", option)
-        self.assertIn("github.event_name != 'workflow_dispatch' || inputs.idle800", build)
         for name in (PROFILE, DTS):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
