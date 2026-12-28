@@ -39,8 +39,11 @@ case "$(cat /proc/cmdline)" in
 	*" lab=stock-"*)
 		mkdir -p /tmp/sysinfo
 		board_name >/tmp/sysinfo/board_name
-		. /lib/upgrade/fwtool.sh
-		fwtool_check_image /sysupgrade.tar || exit 1
+		# LuCI checks the upload before it lets the user deselect Keep settings.
+		mv /sysupgrade.tar /tmp/firmware.bin
+		/sbin/sysupgrade --test /tmp/firmware.bin
+		/sbin/sysupgrade -n --test /tmp/firmware.bin
+		mv /tmp/firmware.bin /sysupgrade.tar
 		case "$(cat /proc/cmdline)" in
 			*" lab=stock-4") flash '\000' ;;
 			*" lab=stock-8") flash '\001' ;;

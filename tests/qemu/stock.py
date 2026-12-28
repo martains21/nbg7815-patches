@@ -32,6 +32,9 @@ def prepare(inputs: Path, work: Path, firmware: Path, target: Path) -> Path:
         if name == "functions.sh":
             script = script.replace("mmcblk*p*", "vda[0-9]*").replace('ROOTDEV="mmcblk*"', 'ROOTDEV="vda"')
         (root / "lib" / name).write_text(script)
+    for path in ("sbin/sysupgrade", "usr/libexec/validate_firmware_image"):
+        (root / path).write_bytes(subprocess.check_output(["unsquashfs", "-cat", rom, path]))
+        (root / path).chmod(0o755)
     installer.pack(work)
     return kernel
 
