@@ -40,7 +40,10 @@ class TuningTest(unittest.TestCase):
         for check in (True, False, False):
             apply_modules(self.root, modules, check)
         self.assertEqual((self.root / DTS).read_text().count("opp-800000000"), 1)
-        self.assertIn("IPQ8074/hw2.0/testing/2.12/", (self.root / "package/ath11k-firmware-ipq8074-g5/Makefile").read_text())
+        recipe = (self.root / "package/ath11k-firmware-ipq8074-g5/Makefile").read_text()
+        self.assertIn("IPQ8074/hw2.0/testing/2.12/", recipe)
+        self.assertRegex(recipe, r"(?m)^PKG_VERSION:=[0-9]+(?:\.[0-9]+)+$")
+        self.assertIn("FW_RELEASE:=2.12-01460", recipe)
         self.assertIn("ethtool-full", (self.root / PROFILE).read_text())
         base = self.root / BASE_FILES
         self.assertTrue((base / "lib/preinit/82_nbg7815_steering").exists())
