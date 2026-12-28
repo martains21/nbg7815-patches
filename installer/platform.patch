@@ -1,0 +1,56 @@
+--- a/lib/upgrade/platform.sh
++++ b/lib/upgrade/platform.sh
+@@ -2,7 +2,7 @@
+ REQUIRE_IMAGE_METADATA=1
+ 
+ RAMFS_COPY_BIN='fw_printenv fw_setenv head'
+-RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
++RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock /etc/g5-partitions /lib/g5-layout.sh'
+ 
+ xiaomi_initramfs_prepare() {
+ 	# Wipe UBI if running initramfs
+@@ -146,7 +146,18 @@
+ 	fi
+ }
+ 
++nbg7815_check_layout() {
++	. /lib/g5-layout.sh
++	g5_matches /etc/g5-partitions || {
++		echo "NBG7815 requires the complete C partition layout" >&2
++		return 1
++	}
++}
++
+ platform_check_image() {
++	if [ "$(board_name)" = zyxel,nbg7815 ]; then
++		nbg7815_check_layout || return 1
++	fi
+ 	return 0;
+ }
+ 
+@@ -301,16 +312,16 @@
+ 		nand_do_upgrade "$1"
+ 		;;
+ 	zyxel,nbg7815)
++		nbg7815_check_layout || return 1
+ 		local config_mtdnum="$(find_mtd_index 0:bootconfig)"
+-		[ -z "$config_mtdnum" ] && reboot
+-		part_num="$(hexdump -e '1/1 "%01x|"' -n 1 -s 168 -C /dev/mtd$config_mtdnum | cut -f 1 -d "|" | head -n1)"
+-		if [ "$part_num" -eq "0" ]; then
+-			CI_KERNPART="0:HLOS"
+-			CI_ROOTPART="rootfs"
+-		else
+-			CI_KERNPART="0:HLOS_1"
+-			CI_ROOTPART="rootfs_1"
+-		fi
++		[ -n "$config_mtdnum" ] || return 1
++		local slot="$(hexdump -e '1/1 "%02x"' -n 1 -s 168 "/dev/mtd$config_mtdnum")"
++		case "$slot" in
++			00) EMMC_KERN_DEV=/dev/mmcblk0p3; EMMC_ROOT_DEV=/dev/mmcblk0p4 ;;
++			01) EMMC_KERN_DEV=/dev/mmcblk0p7; EMMC_ROOT_DEV=/dev/mmcblk0p8 ;;
++			*) return 1 ;;
++		esac
++		EMMC_DATA_DEV=/dev/mmcblk0p1
+ 		emmc_do_upgrade "$1"
+ 		;;
+ 	*)

@@ -12,6 +12,16 @@ native_probe() {
 		fi
 		[ "$(cat /etc/native-saved 2>/dev/null)" = restored ] && echo "NATIVE restored"
 		mount_root done && echo "NATIVE done"
+		if grep -qw lab_backup /proc/cmdline; then
+			echo restored >/etc/native-saved
+			echo /etc/native-saved >>/etc/sysupgrade.conf
+			if sysupgrade -b /tmp/lab.tgz; then
+				echo "LAB archive begin"
+				hexdump -v -e '1/1 "%02x"' /tmp/lab.tgz
+				echo
+				echo "LAB archive end"
+			fi
+		fi
 		sync
 	} >/dev/console 2>&1
 	poweroff -f

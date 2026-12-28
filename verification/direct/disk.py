@@ -21,16 +21,23 @@ PACKAGES = (
 SLOT4 = 30754
 
 
-def prepare(inputs: Path, work: Path) -> int:
-    """Install official ARM64 utilities and adapt eMMC naming to virtio."""
-    root = run.unpack_rom(inputs, work)
+def install_tools(inputs: Path, root: Path, *, filesystem_tools: bool = True) -> None:
+    """Extract the pinned ARM64 disk utilities into a private guest filesystem."""
     for package, target, digest in PACKAGES:
+        if not filesystem_tools and target in ("usr/sbin/resize2fs", "usr/sbin/tune2fs"):
+            continue
         apk = run.checked(inputs / (package + ".apk"), digest)
         data = zlib.decompress(apk.read_bytes()[4:], -15)
         start = 94428 if package.startswith("libncurses") else data.index(b"\x7fELF")
         size = struct.unpack_from("<I", data, start - 12)[0] & 0x3fffffff
         (root / target).write_bytes(data[start:start + size - 12])
         (root / target).chmod(0o755)
+
+
+def prepare(inputs: Path, work: Path) -> int:
+    """Install official ARM64 utilities and adapt eMMC naming to virtio."""
+    root = run.unpack_rom(inputs, work)
+    install_tools(inputs, root)
     # ARM SystemReady moves config from its EFI partition. IPQ807x has no such hook.
     (root / "lib/preinit/79_move_config").unlink()
     for name in ("usr/sbin/nbg7815-extroot", "lib/nbg7815-merge.sh", "lib/preinit/79_nbg7815_guard",
