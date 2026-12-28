@@ -1,0 +1,20 @@
+--- a/image/ipq807x.mk
++++ b/image/ipq807x.mk
+@@ -538,6 +538,8 @@
+ TARGET_DEVICES += zte_mf269
+ 
+ define Device/zyxel_nbg7815
++	DEVICE_COMPAT_VERSION := 2.0
++	DEVICE_COMPAT_MESSAGE := Requires layout B. Use the one-time installer on factory GPT.
+ 	$(call Device/FitImage)
+ 	$(call Device/EmmcImage)
+ 	DEVICE_VENDOR := ZYXEL
+--- a/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
++++ b/files/arch/arm64/boot/dts/qcom/ipq8074-nbg7815.dts
+@@ -26,5 +26,6 @@
+ 	};
+ 
+ 	chosen {
++		bootargs-append = " fstools_partname_fallback_scan=1";
+ 		stdout-path = "serial0:115200n8";
+ 	};

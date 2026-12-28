@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "tests/qemu"))
+import profile_b
 import disk
 import run
 
@@ -38,7 +39,7 @@ def fit(work: Path, output: Path, *, installer: bool) -> None:
             raise ValueError(f"FIT payload mismatch: {original.name}")
 
 
-def payload(work: Path, firmware: Path, *, layout_b: bool = False) -> None:
+def payload(work: Path, firmware: Path, *, scoped_library: Path | None = None) -> None:
     """Rebuild the layout-specific slot components for a private initial-install archive."""
     run.checked(firmware, "3201f1ed05a6919838f58c6fec954d0c7be69bd6b94e64161d6c18cc747fa105")
     with tarfile.open(firmware) as tar:
@@ -57,23 +58,18 @@ def payload(work: Path, firmware: Path, *, layout_b: bool = False) -> None:
     fit(work, work / "kernel", installer=False)
     tree = work / "squash"
     subprocess.run(["unsquashfs", "-no-progress", "-d", tree, work / "root"], check=True)
-    profile = HERE / "b" if layout_b else HERE
-    patch = (HERE / "platform.patch").read_text()
-    if layout_b:
-        # Slot addresses are identical by number. Only the data partition differs.
-        data = "EMMC_DATA_DEV=/dev/mmcblk0p1\n"
-        if patch.count(data) != 1:
-            raise ValueError("Unexpected eMMC data device in platform patch")
-        patch = patch.replace(data, "EMMC_DATA_DEV=/dev/mmcblk0p10\n")
-        patch = patch.replace("complete C partition layout", "complete B partition layout")
-    subprocess.run(["patch", "-p1"], input=patch, text=True, cwd=tree, check=True)
-    shutil.copyfile(HERE / "layout.sh", tree / "lib/g5-layout.sh")
-    shutil.copyfile(profile / "partitions", tree / "etc/g5-partitions")
+    if scoped_library is not None:
+        profile_b.install_board(tree)
+        shutil.copyfile(scoped_library, tree / "lib/libfstools.so")
+    else:
+        subprocess.run(["patch", "-p1", "-i", HERE / "platform.patch"], cwd=tree, check=True)
+        shutil.copyfile(HERE / "layout.sh", tree / "lib/g5-layout.sh")
+        shutil.copyfile(HERE / "partitions", tree / "etc/g5-partitions")
     subprocess.run(["mksquashfs", tree, work / "root", "-comp", "xz", "-b", "256k",
                     "-noappend", "-no-xattrs", "-no-progress", "-processors", "2"], check=True)
     with (work / "root").open("ab") as stream:
         stream.write(bytes(-stream.tell() % 65536))
-    if layout_b:
+    if scoped_library is not None:
         if (work / "kernel").stat().st_size > 6 * 1024**2 or (work / "root").stat().st_size >= 60 * 1024**2:
             raise ValueError("Factory slot capacity exceeded")
         return

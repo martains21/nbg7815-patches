@@ -1,0 +1,37 @@
+--- a/libfstools/partname.c
++++ b/libfstools/partname.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+ #include "common.h"
++#include <sys/sysmacros.h>
+ 
+ #define BUFLEN 64
+ 
+@@ -109,8 +110,25 @@
+ 	if (get_var_from_file("/proc/cmdline", "root", rootparam, sizeof(rootparam)))
+ 		has_root = true;
+ 
+-	if (has_root && rootparam[0] == '/') {
++	/* Resolve PARTUUID relative to the mounted root, never by disk order. */
++	if (has_root && allow_fallback && !strncmp(rootparam, "PARTUUID=", 9)) {
++		struct stat st;
++
++		if (stat("/rom", &st) || !major(st.st_dev))
++			if (stat("/", &st))
++				return NULL;
++
++		snprintf(ueventgstr, sizeof(ueventgstr), "/sys/dev/block/%u:%u/uevent",
++			 major(st.st_dev), minor(st.st_dev));
++		if (!get_var_from_file(ueventgstr, "DEVNAME", rootparam, sizeof(rootparam)))
++			return NULL;
++
+ 		rootdev = rootdevname(rootparam);
++	} else if (has_root && rootparam[0] == '/') {
++		rootdev = rootdevname(rootparam);
++	}
++
++	if (rootdev) {
+ 		/* find partition on same device as rootfs */
+ 		snprintf(ueventgstr, sizeof(ueventgstr), "%s/%s/*/uevent", block_dir_name, rootdev);
+ 	} else {

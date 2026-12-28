@@ -10,6 +10,13 @@ OPENWRT_DIR ?= openwrt
 check apply:
 	python3 scripts/modules.py $@ "$(OPENWRT_DIR)"
 
+.PHONY: layout-b
+layout-b:
+	VERSION=25.12.7 python3 scripts/checkout.py
+	$(MAKE) build-prepare VERSION=25.12.7 EXTENDED_STORAGE=false
+	python3 installer/profile_b.py
+	$(MAKE) compile VERSION=25.12.7 EXTENDED_STORAGE=false
+
 baseline build:
 	python3 scripts/checkout.py
 	$(MAKE) $@-prepare
