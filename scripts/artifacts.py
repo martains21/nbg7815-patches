@@ -11,13 +11,21 @@ import tempfile
 TARGET = Path("openwrt/bin/targets/qualcommax/ipq807x")
 
 
-def check_storage_dtb(image: Path) -> None:
-    """Check the selected FIT configuration before publishing a storage build."""
+def check_fit(image: Path, *, storage: bool) -> None:
+    """Require a stock-loader kernel and validate the selected storage DTB if enabled."""
     with tarfile.open(image, "r:") as archive, tempfile.TemporaryDirectory() as work:
         kernel, = [item for item in archive if item.name.endswith("/kernel") and item.isfile()]
         fit = Path(work) / "kernel.itb"
         fit.write_bytes(archive.extractfile(kernel).read())
-        node = subprocess.check_output(["fdtget", fit, "/configurations/config@nbg7815", "fdt"],
+        config = "/configurations/config@nbg7815"
+        kernel_node = subprocess.check_output(["fdtget", fit, config, "kernel"], text=True).strip()
+        compression = subprocess.check_output(["fdtget", fit, "/images/" + kernel_node, "compression"],
+                                              text=True).strip()
+        if compression != "gzip":
+            raise ValueError(f"Expected gzip for the factory bootloader, got {compression}")
+        if not storage:
+            return
+        node = subprocess.check_output(["fdtget", fit, config, "fdt"],
                                        text=True).strip()
         data = subprocess.check_output(["fdtget", "-t", "bx", fit, "/images/" + node, "data"])
         dtb = Path(work) / "nbg7815.dtb"
@@ -33,8 +41,8 @@ def collect(target: Path, output: Path) -> None:
         images = list(target.glob("*zyxel_nbg7815-" + suffix))
         if len(images) != 1 or not images[0].stat().st_size:
             raise ValueError(f"Expected one nonempty NBG7815 {suffix}")
-        if suffix == "squashfs-sysupgrade.bin" and os.getenv("EXTENDED_STORAGE") == "true":
-            check_storage_dtb(images[0])
+        if suffix == "squashfs-sysupgrade.bin":
+            check_fit(images[0], storage=os.getenv("EXTENDED_STORAGE") == "true")
         shutil.copy(images[0], output)
     for pattern in ("*.buildinfo", "*nbg7815*.manifest"):
         for source in target.glob(pattern):

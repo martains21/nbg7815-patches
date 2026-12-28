@@ -11,7 +11,7 @@ import zipfile
 
 from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_ARM
 from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
-                               UC_ARM_REG_R4, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP)
+                               UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP)
 
 import native
 
@@ -33,14 +33,40 @@ class Loader:
     lookup: int
     select: int
     formatted: int
+    compression: int
+    decompress: int
 
 
 LOADERS = (
     Loader("mtd14_appsbl.bin", "8db01dab3242bd427a2f8c61ccbf679a592672ea1440239b601c6263a44fa69d",
-           0x31F74, 0x310CC, 0x375F4, 0x1572C, 0x15780),
+           0x31F74, 0x310CC, 0x375F4, 0x1572C, 0x15780, 0x69F70, 0x1D698),
     Loader("mtd15_appsbl_1.bin", "e8ff2fd025c19c760455b670c9726d070e665bf0d65e03e57d28de23bed9ffe0",
-           0x30FE4, 0x3013C, 0x3655C, 0x155BC, 0x15610),
+           0x30FE4, 0x3013C, 0x3655C, 0x155BC, 0x15610, 0x6725C, 0x1D058),
 )
+
+
+def check_compression(cpu: Uc, loader: Loader) -> None:
+    """Trace the real dispatch decision, stopping before gunzip or error printing."""
+    entry = BASE + loader.decompress
+    for index, name in enumerate(("gzip", "lzma")):
+        record = cpu.mem_read(BASE + loader.compression + 12 * index, 12)
+        code, address, _ = struct.unpack("<III", record)
+        if cpu.mem_read(address, len(name) + 1) != name.encode() + b"\0":
+            raise RuntimeError(f"Unknown compression table in {loader.filename}")
+        cpu.reg_write(UC_ARM_REG_R5, code)
+        # r5 holds the compression ID after the status printf.
+        cpu.emu_start(entry + 0x60, entry + 0x90, count=3)
+        pc = cpu.reg_read(UC_ARM_REG_PC)
+        if name == "gzip" and pc != entry + 0x90:
+            raise RuntimeError("gzip did not reach gunzip")
+        if name == "lzma":
+            if pc != entry + 0xB0:
+                raise RuntimeError("Unexpected LZMA branch")
+            cpu.emu_start(pc, pc + 8, count=2)
+            message = cpu.mem_read(cpu.reg_read(UC_ARM_REG_R0), 40)
+            if not message.startswith(b"Unimplemented compression type"):
+                raise RuntimeError("Expected unsupported compression diagnostic")
+    print(loader.filename, "gzip accepted, LZMA unsupported")
 
 
 def emulate(elf: bytes, loader: Loader, work: Path, parts: list[native.Partition]) -> None:
@@ -74,6 +100,7 @@ def emulate(elf: bytes, loader: Loader, work: Path, parts: list[native.Partition
     for pc in (READ, BASE + loader.allocate, BASE + loader.release):
         cpu.hook_add(UC_HOOK_CODE, service, begin=pc, end=pc)
 
+    check_compression(cpu, loader)
     for slot in (0, 1):
         cpu.reg_write(UC_ARM_REG_SP, STACK)
         cpu.reg_write(UC_ARM_REG_R0, slot)
