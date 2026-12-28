@@ -215,11 +215,11 @@ function bluetoothPanel() {
 
 return view.extend({
 	load() {
-		return uci.load('nbg7815');
+		return Promise.all([uci.load('nbg7815'), fs.read('/usr/share/nbg7815/features')]);
 	},
 
-	render() {
-		const features = new Set('@FEATURES@'.split(' '));
+	render([, manifest]) {
+		const features = new Set(manifest.trim().split(/\s+/));
 		const included = [
 			['idle800', '800 MHz'], ['adaptive', 'Adaptive RPS'], ['wifi160', 'HE160'],
 			['ath212', 'ath11k 2.12'], ['bluetooth', 'Bluetooth CSR8811'],
@@ -230,7 +230,7 @@ return view.extend({
 		const map = new form.Map('nbg7815', _('Armor G5 hardware'), summary);
 		const cooling = features.has('fan') && uci.get('nbg7815', 'fan');
 
-		if ('@CPU_CONTROL@' === 'yes' && uci.get('nbg7815', 'cpu')) {
+		if (features.has('cpufreq') && uci.get('nbg7815', 'cpu')) {
 			const cpu = map.section(form.NamedSection, 'cpu', 'cpufreq', _('CPU frequency'));
 			const governor = cpu.option(form.ListValue, 'governor', _('Governor'),
 				_('Performance can increase heat and power use. Kernel frequency and thermal limits remain active.'));
@@ -241,7 +241,7 @@ return view.extend({
 
 		if (cooling) {
 			const fan = map.section(form.NamedSection, 'fan', 'cooling', _('Cooling'));
-			const daemon = '@FANCTLD@' === 'yes';
+			const daemon = !features.has('pwm');
 			fan.tab('policy', _('Fan profile'));
 			const profile = fan.taboption('policy', form.ListValue, 'profile', _('Fan profile'),
 				daemon ? _('Start / stop in °C. Blank fields follow the profile. A custom start alone uses the profile hysteresis.') :

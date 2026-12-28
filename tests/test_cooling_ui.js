@@ -35,13 +35,10 @@ async function checkForm(features, expected) {
 		}
 		render() { return Promise.resolve(E('form', {}, this.summary)); }
 	}
-	const source = view.replace('@FEATURES@', features)
-		.replace('@CPU_CONTROL@', features.includes('cpufreq') ? 'yes' : 'no')
-		.replace('@FANCTLD@', features.includes('pwm') ? 'no' : 'yes');
-	const page = new Function('E', '_', 'view', 'form', 'uci', 'fs', 'poll', source)(
-		E, s => s, { extend: obj => obj }, { Map }, { get: () => ({}) },
-		{ exec: async () => ({ code: 0, stdout: '1 enable balanced minimum - 12 0 boot' }) }, { add() {} });
-	const output = await page.render();
+	const page = new Function('E', '_', 'view', 'form', 'uci', 'fs', 'poll', view)(
+		E, s => s, { extend: obj => obj }, { Map }, { load: async () => {}, get: () => ({}) },
+		{ read: async path => { assert.equal(path, '/usr/share/nbg7815/features'); return features; }, exec: async () => ({ code: 0, stdout: '1 enable balanced minimum - 12 0 boot' }) }, { add() {} });
+	const output = await page.render(await page.load());
 	assert.deepEqual(sections, expected);
 	assert.equal(labels.includes('thresholds'), expected.includes('fan') && !features.includes('pwm'));
 	assert.equal(JSON.stringify(output).includes('800 MHz'), features.includes('idle800'));

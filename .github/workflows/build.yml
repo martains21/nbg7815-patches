@@ -4,7 +4,7 @@ on:
     - cron: '27 4 * * *'
   push:
     branches: [develop]
-    paths: ['.github/workflows/build.yml', 'Makefile', 'VERSION', 'docs/backup.ru.md', 'patches/**', 'modules/**', 'translations/**', 'scripts/**', 'tests/**', 'verification/**']
+    paths: ['.github/workflows/build.yml', 'Makefile', 'VERSION', 'docs/backup.ru.md', 'patches/**', 'modules/**', 'scripts/**', 'tests/**', 'verification/**']
   workflow_dispatch:
     inputs:
       version:

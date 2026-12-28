@@ -47,11 +47,8 @@ def module_files(name: str, *, country: str = "PA", controls: str = "", features
         mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         parts.append(f"diff --git a/{target} b/{target}\nnew file mode {mode}\n")
         content = path.read_text()
-        if name == "luci" and path.suffix == ".js":
-            content = content.replace("@FEATURES@", " ".join(features))
-            content = content.replace("@CPU_CONTROL@", "yes" if "cpufreq" in features else "no")
-            daemon = "fan" in features and "pwm" not in features
-            content = content.replace("@FANCTLD@", "yes" if daemon else "no")
+        if name == "luci" and path.name == "features":
+            content = " ".join(features) + "\n"
         if name == "region":
             content = content.replace("@COUNTRY@", country)
         if name == "controls" and path.name == "nbg7815" and path.parent.name == "config":

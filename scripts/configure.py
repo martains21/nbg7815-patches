@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
 
 
 def enabled(name: str) -> bool:
@@ -23,9 +22,7 @@ def settings() -> list[str]:
     for package in packages:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", package):
             raise ValueError(f"Invalid EXTRA_PACKAGES name: {package!r}")
-    options = [f"CONFIG_PACKAGE_{package}=y" for package in packages]
-    options.extend(["CONFIG_LUCI_LANG_ru=y", "CONFIG_PACKAGE_luci-i18n-base-ru=y"])
-    return options
+    return [f"CONFIG_PACKAGE_{package}=y" for package in packages]
 
 
 # SHA-256 of both matching NBG7815 factory slots.
@@ -58,39 +55,9 @@ def install_pskeys(root: Path, source: Path) -> None:
             file.write(data)
 
 
-def install_translation(root: Path) -> None:
-    """Compile the board catalog into the image outside the upgradable LuCI package."""
-    view = root / "target/linux/qualcommax/ipq807x/base-files/www/luci-static/resources/view/system/nbg7815.js"
-    if not view.is_file():
-        return
-    target = root / "files/usr/lib/lua/luci/i18n/nbg7815.ru.lmo"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory() as temp:
-        tools = Path(temp) / "src"
-        shutil.copytree(root / "feeds/luci/modules/luci-base/src", tools)
-        subprocess.run(["make", "-C", tools, "po2lmo"], check=True)
-        subprocess.run([tools / "po2lmo", "translations/nbg7815.ru.po", target], check=True)
-    if not target.is_file() or not target.stat().st_size:
-        raise ValueError("Missing compiled Armor G5 Russian translation")
-
-
-def set_default_language(root: Path) -> None:
-    """Set English in the packaged LuCI defaults, leaving restored UCI settings intact."""
-    path = root / "feeds/luci/modules/luci-base/root/etc/config/luci"
-    config, count = re.subn(
-        r"""(?m)^([ \t]*option[ \t]+lang[ \t]+)['"]?(?:auto|en)['"]?[ \t]*$""",
-        r"\1'en'", path.read_text()
-    )
-    if count != 1:
-        raise ValueError(f"Expected one LuCI language default in {path}")
-    path.write_text(config)
-
-
 def configure(root: Path) -> None:
     """Append optional settings and install personal files only on local builds."""
     options = settings()
-    set_default_language(root)
-    install_translation(root)
     if enabled("PERSONAL"):
         if os.getenv("GITHUB_ACTIONS"):
             raise ValueError("PERSONAL is restricted to local builds")

@@ -159,9 +159,11 @@ def verify(directory: Path, revision: str) -> None:
                 raise ValueError("Missing direct Extroot patch in libfstools")
         if "nbg7815-pair" in dependencies and "usr/libexec/rpcd/nbg7815.pair" not in paths:
             raise ValueError("Missing BlueZ pairing agent")
-        if ("usr/share/luci/menu.d/nbg7815.json" in paths and
-                "usr/lib/lua/luci/i18n/nbg7815.ru.lmo" not in paths):
-            raise ValueError("Missing Armor G5 Russian translation")
+        if "usr/share/luci/menu.d/nbg7815.json" in paths:
+            features = subprocess.check_output(["unsquashfs", "-cat", squashfs,
+                                                 "usr/share/nbg7815/features"], text=True)
+            if set(features.split()) != set(modules):
+                raise ValueError("LuCI build features differ from the build report")
         if "ath212" in modules:
             version = subprocess.check_output(["unsquashfs", "-cat", squashfs,
                                                "lib/firmware/IPQ8074/fw_version.txt"])

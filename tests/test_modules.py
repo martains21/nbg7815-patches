@@ -104,12 +104,8 @@ class ModulesTest(unittest.TestCase):
                         page = json.loads(menu.read_text())["admin/system/nbg7815"]
                         view = page["action"]["path"] + ".js"
                         source = (base / "www/luci-static/resources/view" / view).read_text()
-                        self.assertNotIn("@CPU_CONTROL@", source)
-                        self.assertNotIn("@FEATURES@", source)
-                        self.assertIn("new Set('" + " ".join(modules) + "'.split", source)
-                        self.assertEqual("if ('yes' === 'yes' && uci.get('nbg7815', 'cpu')" in source,
-                                         "cpufreq" in modules)
-                        self.assertEqual("const daemon = 'yes' === 'yes'" in source, "fan" in modules)
+                        self.assertEqual(source, (Path("modules/luci/www/luci-static/resources/view") / view).read_text())
+                        self.assertEqual((base / "usr/share/nbg7815/features").read_text().split(), list(modules))
                         acl = json.loads((base / "usr/share/rpcd/acl.d/nbg7815.json").read_text())
                         self.assertEqual(acl["nbg7815"]["write"]["uci"], ["nbg7815"])
                         self.assertNotIn("/usr/libexec/nbg7815-bt", acl["nbg7815"]["read"]["file"])
