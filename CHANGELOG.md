@@ -1,3 +1,9 @@
+# Unreleased
+
+* Read board features from a manifest and keep LuCI core files unchanged.
+* Package Bluetooth services and factory PSKEY files separately. Verify installed firmware bytes.
+* Consolidate test tools under tests and document backups in English.
+
 # 0.9.2 (experimental)
 
 * Enable the 800 MHz idle OPP by default, with IDLE800=false for the upstream table.

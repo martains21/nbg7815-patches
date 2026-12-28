@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-sys.path.insert(0, str(REPO / "verification/direct"))
+sys.path.insert(0, str(REPO / "tests/qemu"))
 import disk
 import run
 

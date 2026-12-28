@@ -38,7 +38,12 @@ jobs:
           ref: ${{ steps.source.outputs.revision }}
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y squashfs-tools
-      - run: python3 -m unittest discover -s verification
+      - name: Test the verifier from the selected revision
+        run: |
+          verifier=tests/firmware
+          if [ ! -d "$verifier" ]; then verifier=verification; fi
+          python3 -m unittest discover -s "$verifier"
+          echo "VERIFIER=$verifier" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -52,5 +57,5 @@ jobs:
         run: |
           options=()
           if [ "$PAIR" = true ]; then options+=(--pair); fi
-          python3 verification/images.py downloaded --revision "$REVISION" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 "$VERIFIER/images.py" downloaded --revision "$REVISION" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash

@@ -4,7 +4,7 @@ on:
     - cron: '27 4 * * *'
   push:
     branches: [develop]
-    paths: ['.github/workflows/build.yml', 'Makefile', 'VERSION', 'docs/backup.ru.md', 'patches/**', 'modules/**', 'package/**', 'vendor/**', 'scripts/**', 'tests/**', 'verification/**']
+    paths: ['.github/workflows/build.yml', 'Makefile', 'VERSION', 'DEVELOPMENT.md', 'patches/**', 'modules/**', 'package/**', 'vendor/**', 'scripts/**', 'tests/**', 'installer/**']
   workflow_dispatch:
     inputs:
       version:
@@ -172,18 +172,18 @@ jobs:
           WIFI: ${{ inputs.wifi || '160' }}
         run: |
           node tests/test_cooling_ui.js
-          python3 -m unittest discover -s verification
+          python3 -m unittest discover -s tests/firmware
           make build
           python3 scripts/artifacts.py
       - name: Verify the firmware using the same source revision
         if: steps.daily.outputs.cache-hit != 'true'
-        run: python3 verification/images.py dist --revision "$GITHUB_SHA"
+        run: python3 tests/firmware/images.py dist --revision "$GITHUB_SHA"
       - name: Boot storage components from sysupgrade on ARM64
         if: steps.daily.outputs.cache-hit != 'true' && matrix.storage && steps.release.outputs.version == '25.12.7'
         timeout-minutes: 30
         run: |
           sudo apt-get install -y qemu-system-arm e2fsprogs
-          python3 -u verification/direct/ci.py dist
+          python3 -u tests/qemu/ci.py dist
       - name: Report missing version-specific lab
         if: steps.daily.outputs.cache-hit != 'true' && matrix.storage && steps.release.outputs.version != '25.12.7'
         run: echo "::warning::ARM64 boot tests skipped. Lab inputs are pinned to OpenWrt 25.12.7."

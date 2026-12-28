@@ -176,7 +176,7 @@ def verify(directory: Path, revision: str) -> None:
                     raise ValueError(f"Unexpected Bluetooth payload configuration: {path}")
                 if path in paths:
                     installed = subprocess.check_output(["unsquashfs", "-cat", squashfs, path])
-                    source = Path(__file__).resolve().parents[1] / "vendor/nbg7815" / name
+                    source = Path(__file__).resolve().parents[2] / "vendor/nbg7815" / name
                     if installed != source.read_bytes():
                         raise ValueError(f"Modified Bluetooth firmware: {name}")
         print(f"{directory.name} OK | kernel {kernel.size} bytes | root {root.size} bytes | "

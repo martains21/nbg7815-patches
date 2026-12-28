@@ -12,7 +12,7 @@ import unittest
 class BackupGuideTest(unittest.TestCase):
     def test_examples(self) -> None:
         """Check streaming, MTD enumeration and refusal of partial eMMC transfers."""
-        examples = re.findall(r"```bash\n(.*?)```", Path("docs/backup.ru.md").read_text(), re.S)
+        examples = re.findall(r"```bash\n(.*?)```", Path("DEVELOPMENT.md").read_text(), re.S)
         self.assertEqual(len(examples), 4)
         mock = """
 ssh() {
