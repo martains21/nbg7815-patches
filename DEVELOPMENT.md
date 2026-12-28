@@ -237,6 +237,26 @@ Save exported SPI partitions separately in the same RAM session. They may omit g
 
 Run `python3 -m unittest discover -s tests`, `python3 -m unittest discover -s tests/firmware` and `node tests/test_cooling_ui.js`. For extracted artifacts use `python3 tests/firmware/images.py dist --revision "$(git rev-parse HEAD)"`. The automated ARM64 lab uses `python3 tests/qemu/ci.py dist` with the auto-extroot artifact. QEMU checks emulated storage and boot scripts. It cannot verify physical GPIO, RF performance or the installed bootloader.
 
+## Comparing eMMC layouts
+
+The disk models in `tests/qemu/native.py` use MiB and 512-byte sectors.
+They do not change production images. B, D12 and D16 use p10 for
+`rootfs_data` and keep p1 as backup. Only C uses p1 for data.
+
+| Model | Kernel per slot | Rootfs per slot | Changes to factory p2–p9 |
+| --- | ---: | ---: | --- |
+| B | 6 | 60 | None |
+| D12 | 12 | 54 | Moves both rootfs starts by 6 MiB |
+| D16 | 16 | 50 | Moves both rootfs starts by 10 MiB |
+| C | 16 | 128 | Relocates both complete slots |
+
+Run `python3 tests/qemu/native.py "$lab" D12 ext4` with prepared lab inputs.
+The test writes simulated upgrade data offline and boots an ARM64 guest.
+The bootloader probe below checks both slot lookups for every model.
+Neither test proves physical boot or compatibility with third-party installers.
+D requires rewriting both root filesystems. Editing GPT alone would point
+inside the old SquashFS images.
+
 ## NBG7815 layout C experiment
 
 **Lab only.** The FIT in this experiment boots a separate RAM disk. It is not a

@@ -1,4 +1,4 @@
-"""Exercise stock fstools on private B/C GPT images. No access to host devices."""
+"""Exercise stock fstools on private GPT images. No access to host devices."""
 
 from dataclasses import dataclass
 import argparse
@@ -18,6 +18,7 @@ import run
 SECTORS = 7405568
 END = SECTORS - 33
 LINUX = UUID("0fc63daf-8483-4772-8e79-3d69d8477de4")
+VARIANTS = ("B", "C", "D12", "D16")
 SLOTS = ("header", "0:HLOS", "rootfs", "0:WIFIFW",
          "header_1", "0:HLOS_1", "rootfs_1", "0:WIFIFW_1")
 
@@ -33,18 +34,23 @@ class Partition:
 
 
 def layout(variant: str) -> list[Partition]:
-    """Model the original slot offsets (B) or larger aligned slots (C)."""
-    if variant not in ("B", "C"):
-        raise ValueError("variant must be B or C")
-    sizes = (1, 6, 60, 4) if variant == "B" else (1, 16, 128, 4)
-    start = 16418 if variant == "B" else (END // 2048 - 2 * sum(sizes)) * 2048
-    first = 34 if variant == "B" else 2048
-    name = "backup" if variant == "B" else "rootfs_data"
+    """Keep the original slot boundaries for B and D. Only C moves both slots."""
+    if variant not in VARIANTS:
+        raise ValueError(f"Unknown GPT layout: {variant}")
+    if variant == "C":
+        sizes = (1, 16, 128, 4)
+        start = (END // 2048 - 2 * sum(sizes)) * 2048
+        first, name = 2048, "rootfs_data"
+    else:
+        kernel = 6 if variant == "B" else int(variant[1:])
+        sizes = (1, kernel, 66 - kernel, 4)
+        start = 16418
+        first, name = 34, "backup"
     parts = [Partition(name, first, start - first, uuid4())]
     for name, mib in zip(SLOTS, sizes * 2, strict=True):
         parts.append(Partition(name, start, mib * 2048, uuid4()))
         start += mib * 2048
-    if variant == "B":
+    if variant != "C":
         parts.append(Partition("rootfs_data", start, END - start, uuid4()))
     return parts
 
@@ -176,7 +182,7 @@ def check_collision(inputs: Path, variant: str, fs: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
-    parser.add_argument("variant", choices=("B", "C"))
+    parser.add_argument("variant", choices=VARIANTS)
     parser.add_argument("fs", choices=("ext4", "f2fs"))
     parser.add_argument("--collision", action="store_true")
     args = parser.parse_args()

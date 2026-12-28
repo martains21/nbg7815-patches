@@ -106,7 +106,8 @@ if __name__ == "__main__":
     parser.add_argument("backup", type=Path)
     args = parser.parse_args()
     with zipfile.ZipFile(args.backup) as backup:
-        for variant in ("B", "C"):
+        for variant in native.VARIANTS:
+            print(variant)
             with TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 (work / "rom").touch()
