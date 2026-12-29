@@ -119,23 +119,32 @@ def exercise(kernel: Path, work: Path, payload: bytes, variant: str, slot: int,
     print(variant, slot, "RAM pivot, B layout, payload and GUIDs OK", flush=True)
 
 
+def prepare_system(inputs: Path, work: Path, payload: bytes) -> None:
+    """Pack B userspace with the ARM64 virt kernel modules and preinit probe."""
+    root = work / "root"
+    system = work / "system.img"
+    system.write_bytes(payload)
+    subprocess.run(["unsquashfs", "-no-progress", "-no-xattrs", "-d", root, "-excludes",
+                    system, "dev/console", "lib/modules", "etc/modules-boot.d", "etc/modules.d"],
+                   check=True, stdout=subprocess.DEVNULL)
+    archive = run.checked(inputs / (run.PREFIX + "targz-rootfs.tar.gz"),
+                          "a9214c87714e1f7ba3aee316b4bf3d6a04ceb11cb3af27f88d2497cad12b26be")
+    with tarfile.open(archive) as tar:
+        modules = [m for m in tar if m.name.startswith(("./lib/modules/", "./etc/modules-boot.d/", "./etc/modules.d/"))]
+        tar.extractall(root, members=modules, filter="fully_trusted")
+    hooks = root / "lib/preinit"
+    (hooks / "03_lab_board").write_text(
+        "lab_board() { mkdir -p /tmp/sysinfo; echo zyxel,nbg7815 >/tmp/sysinfo/board_name; }\n"
+        "boot_hook_add preinit_main lab_board\n")
+    shutil.copyfile(run.HERE / "native_probe", hooks / "83_native_probe")
+    pack(root, work / "rom")
+
+
 def boot_system(inputs: Path, kernel: Path, payload: bytes) -> None:
     """Boot the installed userspace with matching virt modules and a readout hook."""
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
-        root = work / "root"
-        system = work / "system.img"
-        system.write_bytes(payload)
-        subprocess.run(["unsquashfs", "-no-progress", "-no-xattrs", "-d", root, "-excludes",
-                        system, "dev/console", "lib/modules", "etc/modules-boot.d"],
-                       check=True, stdout=subprocess.DEVNULL)
-        archive = run.checked(inputs / (run.PREFIX + "targz-rootfs.tar.gz"),
-                              "a9214c87714e1f7ba3aee316b4bf3d6a04ceb11cb3af27f88d2497cad12b26be")
-        with tarfile.open(archive) as tar:
-            modules = [m for m in tar if m.name.startswith(("./lib/modules/", "./etc/modules-boot.d/"))]
-            tar.extractall(root, members=modules, filter="fully_trusted")
-        shutil.copyfile(run.HERE / "native_probe", root / "lib/preinit/81_native_probe")
-        pack(root, work / "rom")
+        prepare_system(inputs, work, payload)
         parts = native.layout("B")
         native.create_disk(work, parts)
         extra = work / "extra"

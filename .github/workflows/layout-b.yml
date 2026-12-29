@@ -4,13 +4,19 @@ on:
     branches: [develop]
     paths:
       - '.github/workflows/layout-b.yml'
+      - 'Makefile'
       - 'installer/**'
       - 'tests/qemu/layout_b.py'
       - 'tests/qemu/pair.py'
+      - 'tests/qemu/native_probe'
 permissions:
   contents: read
 jobs:
   layout-b:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [layout-b, recovery-b]
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -22,8 +28,39 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y device-tree-compiler fdisk squashfs-tools build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget swig libelf-dev libgmp-dev libmpc-dev libfuse-dev qemu-system-arm e2fsprogs cpio
       - name: Build the project with the layout B profile
-        run: make layout-b
+        shell: bash
+        run: |
+          make ${{ matrix.target }} 2>&1 | tee "$RUNNER_TEMP/layout-b.log"
+      - name: Record build failure
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/layout-b.log"
+          test -f "$log" || exit 0
+          grep -Ei 'error:|failed to build|FAILED at|No rule to make|No space left|Killed signal' "$log" |
+            tail -10 | cut -c1-400 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.target }}-build-log
+          path: ${{ runner.temp }}/layout-b.log
+          retention-days: 7
+      - name: Check recovery FIT
+        if: matrix.target == 'recovery-b'
+        run: |
+          test -s dist/lab/b-recovery.itb
+          fdtget dist/lab/b-recovery.itb /configurations/config@nbg7815 kernel
+          cd dist/lab
+          sha256sum b-recovery.itb > sha256sums
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'recovery-b'
+        with:
+          name: lab-recovery-b
+          path: dist/lab/
+          if-no-files-found: error
       - name: Check both images on disposable ARM64 disks
+        if: matrix.target == 'layout-b'
         run: |
           lab="$RUNNER_TEMP/layout-b"
           mkdir "$lab"
@@ -35,3 +72,13 @@ jobs:
           python3 -u tests/qemu/stock.py "$lab" "$stock" --target "$lab/pair/b-install-ERASE.bin"
           python3 -u tests/qemu/pair.py "$lab" "$stock" "$lab/pair"
           python3 -u tests/qemu/layout_b.py "$lab" "$lab/pair/b-install-ERASE.bin"
+          cd "$lab/pair"
+          sha256sum b-install-ERASE.bin b-sysupgrade.bin > sha256sums
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'layout-b'
+        with:
+          name: lab-layout-b
+          path: |
+            ${{ runner.temp }}/layout-b/pair/*.bin
+            ${{ runner.temp }}/layout-b/pair/sha256sums
+          if-no-files-found: error

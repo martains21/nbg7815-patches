@@ -3,6 +3,7 @@ native_probe() {
 	[ "$(cat /sys/block/vda/serial)" = g5-native ] ||
 		[ "$(cat /sys/block/vdb/serial 2>/dev/null)" = g5-native ] || return 1
 	{
+		echo "NATIVE compat $(uci -q get system.@system[0].compat_version)"
 		grep ' /overlay ' /proc/mounts
 		if [ -f /etc/native-marker ]; then
 			echo "NATIVE restart"

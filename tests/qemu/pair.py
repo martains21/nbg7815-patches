@@ -1,6 +1,7 @@
 """Test both directions of the layout B compatibility boundary and eMMC writes."""
 
 import argparse
+import io
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,8 +10,25 @@ from tempfile import TemporaryDirectory
 
 import disk
 import installer
+import layout_b
 import native
 import stock
+
+
+def verify_boot(kernel: Path, work: Path, slot: native.Partition, rom: bytes, restore: bool) -> None:
+    """Boot the instrumented slot twice, leaving the writer's p10 intact."""
+    if len(rom) >= slot.size * 512:
+        raise ValueError("Instrumented B rootfs exceeds slot size")
+    with (work / "test.img").open("r+b") as image:
+        image.seek(slot.start * 512)
+        image.write(rom)
+    for state in ("first", "restart"):
+        log = native.boot(kernel, work, f"PARTUUID={slot.guid}", "fstools_partname_fallback_scan=1")
+        if ("NATIVE compat 2.0" not in log or "/dev/vda10 /overlay f2fs rw," not in log or f"NATIVE {state}" not in log or
+                "NATIVE done" not in log or ("NATIVE restored" in log) != restore or
+                log.count("- config restore -") != int(restore and state == "first")):
+            raise RuntimeError(f"B {state} restore={restore}\n{log[-2600:]}")
+        print(f"B {state} restore={restore} OK", flush=True)
 
 
 def check_pair(inputs: Path, official: Path, directory: Path) -> None:
@@ -42,8 +60,20 @@ def check_pair(inputs: Path, official: Path, directory: Path) -> None:
                     raise RuntimeError("Missing B compatibility default")
                 continue
             (root / path).write_text(script.replace("mmcblk0p", "vda").replace("mmcblk0", "vda"))
-        (root / "etc/config/system").write_text("config system\n\toption compat_version '2.0'\n")
-        settings = native.settings_archive()
+        guest = work / "guest"
+        guest.mkdir()
+        layout_b.prepare_system(inputs, guest, system)
+        probe = (guest / "rom").read_bytes()
+        with image.open("r+b") as stream:
+            stream.seek(parts[3].start * 512)
+            stream.write(probe)
+        log = native.boot(kernel, work, f"PARTUUID={parts[3].guid}",
+                          "fstools_partname_fallback_scan=1 lab_backup")
+        if "NATIVE compat 2.0" not in log or "LAB archive end" not in log:
+            raise RuntimeError(log.split("LAB archive begin")[0][-2000:])
+        settings = bytes.fromhex(log.split("LAB archive begin", 1)[1].split("LAB archive end", 1)[0])
+        with tarfile.open(fileobj=io.BytesIO(settings), mode="r:gz") as backup_tar:
+            (root / "etc/config/system").write_bytes(backup_tar.extractfile("etc/config/system").read())
         (root / "settings.tgz").write_bytes(settings)
         installer.pack(work)
         backup = disk.digest_range(image, 0, 16418)
@@ -56,6 +86,7 @@ def check_pair(inputs: Path, official: Path, directory: Path) -> None:
                     stream.seek(parts[number - 1].start * 512)
                     if stream.read(len(expected)) != expected:
                         raise RuntimeError(f"B {phase} incorrect p{number} payload")
+            verify_boot(kernel, work, parts[slot - 1], probe, phase == "restore")
             print(phase, "B slot and p10 OK", flush=True)
 
 
