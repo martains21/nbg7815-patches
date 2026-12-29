@@ -1,7 +1,7 @@
 #!/bin/sh
 # Read-only acceptance checks for the default NBG7815 profile after boot.
-# Pass "auto-extroot" or "standard" explicitly so a missing module cannot silently pass.
-case "${1:-}" in auto-extroot|standard) ;; *) echo "Expected auto-extroot or standard"; exit 2 ;; esac
+# Pass the storage profile explicitly so a missing module cannot silently pass.
+case "${1:-}" in layout-b|auto-extroot|standard) ;; *) echo "Expected layout-b, auto-extroot or standard"; exit 2 ;; esac
 [ "$(cat /tmp/sysinfo/board_name)" = zyxel,nbg7815 ] || { echo 'Wrong board'; exit 2; }
 failures=0
 check() {
@@ -53,7 +53,13 @@ rgb_controls_present() {
 
 check 'ubus responds' ubus call system board
 check 'root is writable OverlayFS' grep -q ' / overlay rw,.*,upperdir=/overlay/upper,' /proc/mounts
-if [ "$1" = auto-extroot ]; then
+if [ "$1" = layout-b ]; then
+	check 'B partition map' sh -c '. /lib/g5-layout.sh && g5_matches /etc/g5-partitions'
+	check 'B compatibility' test "$(uci -q get 'system.@system[0].compat_version')" = 2.0
+	check 'root disk lookup' grep -qw fstools_partname_fallback_scan=1 /proc/cmdline
+	check 'p10 mounted on /overlay' grep -q '^/dev/mmcblk0p10 /overlay f2fs rw,' /proc/mounts
+	check 'no Extroot service' test ! -e /usr/sbin/nbg7815-extroot
+elif [ "$1" = auto-extroot ]; then
 	check 'p1 excluded from fstools lookup' grep -qw fstools_ignore_partname=1 /proc/cmdline
 	check 'p10 mounted on /overlay' grep -q '^/dev/mmcblk0p10 /overlay ext4 rw,' /proc/mounts
 	check 'p10 start' grep -qx 307234 /sys/block/mmcblk0/mmcblk0p10/start

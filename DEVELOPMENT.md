@@ -304,7 +304,7 @@ initializes p10. The other firmware slot is not converted.
 
 Use a fresh checkout for the source build. The separate Layout B lab workflow
 builds the selected board modules on OpenWrt 25.12.7 with legacy Extroot
-disabled. It does not publish either image. The B system uses OpenWrt
+disabled. Successful jobs keep test artifacts in Actions. The B system uses OpenWrt
 compatibility version 2.0. Its upgrade script also checks GPT and rejects
 the installer or a stock image before switching to RAM.
 
@@ -329,8 +329,38 @@ The installer test substitutes virtio and the board identity. It interrupts
 the guest after synced GPT and p10 writes. This does not cover a torn GPT
 or interrupted rootfs replacement. The installed-system test replaces
 Qualcomm kernel modules with ARM virt modules and adds a preinit probe.
-The upgrade test simulates bootconfig and the UCI compatibility setting.
+The upgrade test simulates bootconfig, runs board detection and verifies
+the generated compatibility version. It captures a real sysupgrade backup,
+checks its restoration on p10 and repeats the boot after a clean upgrade.
 None of these tests runs the physical bootloader or LuCI.
+
+### Recovery and board checks
+
+Run `make recovery-b` in a separate clean checkout. Only the initramfs FIT
+from this build belongs in the recovery artifact. The lab checks its embedded
+archive for LuCI, SSH, SCP, DHCP, GPT and filesystem tools. The B upgrade
+guard still applies. Recovery cannot automatically repair a damaged GPT
+or install B on a factory map. Keep both bootloader copies untouched.
+
+Before any flash, confirm serial access, boot the recovery FIT in RAM and
+verify LAN access on an isolated network. Record the results of these
+read-only checks from the recovery shell.
+
+```sh
+cat /proc/cmdline /proc/mtd /proc/mounts
+lsblk
+sfdisk --verify /dev/mmcblk0
+sfdisk --dump /dev/mmcblk0
+```
+
+Stop if the layout differs from the verified maps, the recovery system
+mounts persistent storage writable, or the boot slot cannot be identified.
+Do not force a rejected image. After a hardware test of the default B build,
+run the read-only acceptance checks from the repository.
+
+```sh
+ssh root@192.168.1.1 'sh -s -- layout-b' < tests/firmware/on_device.sh
+```
 
 ## NBG7815 layout C experiment
 

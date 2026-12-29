@@ -1,6 +1,7 @@
 """Build option regression tests."""
 
 import os
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +12,22 @@ from scripts.modules import required_packages
 
 
 class OptionsTest(unittest.TestCase):
+    def test_linux_version(self) -> None:
+        """Exercise recursive make without a checkout or a kernel build."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Makefile").write_text(Path("Makefile").read_text() + """
+probe:
+	$(MAKE) -f linux.mk
+""")
+            (root / "linux.mk").write_text("""VERSION = 6
+all:
+	@test "$(VERSION)" = 6
+	@test "$$EXTRA_PACKAGES" = "lsblk sfdisk"
+""")
+            subprocess.run(["make", "probe", "VERSION=25.12.7", "EXTRA_PACKAGES=lsblk sfdisk"],
+                           cwd=root, check=True)
+
     @patch.dict(os.environ, {}, clear=True)
     def test_build_options(self) -> None:
         """Storage no longer copies upper. Reject untrusted Kconfig values."""

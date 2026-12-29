@@ -1,5 +1,7 @@
 VERSION ?= latest
-export VERSION
+# Keep project command-line overrides out of OpenWrt and Linux submakes.
+MAKEOVERRIDES :=
+unexport VERSION
 JOBS ?= 4
 TARGET := openwrt/bin/targets/qualcommax/ipq807x
 DEVICE := zyxel_nbg7815
@@ -13,19 +15,20 @@ check apply:
 .PHONY: layout-b recovery-b
 layout-b:
 	VERSION=25.12.7 python3 scripts/checkout.py
-	$(MAKE) build-prepare VERSION=25.12.7 EXTENDED_STORAGE=false
+	$(MAKE) build-prepare EXTENDED_STORAGE=false
 	python3 installer/profile_b.py
-	$(MAKE) compile VERSION=25.12.7 EXTENDED_STORAGE=false
+	$(MAKE) compile EXTENDED_STORAGE=false
 
 # Build in a fresh tree so rescue tools never enter the regular sysupgrade.
 recovery-b:
 	VERSION=25.12.7 python3 scripts/checkout.py
 	python3 installer/profile_b.py
-	$(MAKE) compile VERSION=25.12.7 PERSONAL=false EXTRA_PACKAGES="dropbear dnsmasq sfdisk lsblk e2fsprogs kmod-fs-ext4 f2fs-tools"
+	$(MAKE) compile PERSONAL=false EXTRA_PACKAGES="dropbear dnsmasq sfdisk lsblk e2fsprogs kmod-fs-ext4 f2fs-tools"
 	grep -Fx CONFIG_DROPBEAR_SCP=y openwrt/.config
 	mkdir -p dist/lab
 	cp $(TARGET)/*$(DEVICE)-initramfs-uImage.itb dist/lab/b-recovery.itb
 
+baseline build: export VERSION := $(VERSION)
 baseline build:
 	python3 scripts/checkout.py
 	$(MAKE) $@-prepare
